@@ -1398,7 +1398,7 @@ static const row controller_rows[] = {
      .help = "0 turns the trigger effects off", NOW},
     {.kind = ROW_SWITCH, .name = "Light bar", .value = &g_light, .run = save_controller, .help = "Health, Dead Eye and the law", NOW},
     {.kind = ROW_SWITCH, .name = "DualSense buttons", .value = &g_buttons, .run = save_controller,
-     .help = "The game's own button pictures, without the old colours", NOW},
+     .help = "Options and the touchpad in the game's hints", NOW},
 };
 PAGE(controller, "Controller");
 

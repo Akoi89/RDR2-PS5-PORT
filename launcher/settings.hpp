@@ -57,7 +57,7 @@ inline const std::vector<Setting>& controller_settings() {
       {"light_bar", "Light Bar", "Shows your health, amber in Dead Eye, and red and blue when the law is after you.",
        {{"1", "On"}, {"0", "Off"}}, 0},
       {"dualsense_buttons", "DualSense Buttons",
-       "The game's own button pictures in a DualSense's look: no colours, and its Options button and touchpad.",
+       "The game's hints show a DualSense's Options button and touchpad, and its texts call it by its name.",
        {{"1", "On"}, {"0", "Off"}}, 0},
       {"menu", "Story Mode Menu",
        "Options for you, your horse, weapons, travel and the world. In the game, hold R3 and press Right on the D-pad.",

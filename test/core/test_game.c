@@ -79,7 +79,7 @@ static const struct {
     uint64_t size;
     int flags;
 } g_area[] = {{&g_base, GAME_SIZE, PTWALK_CACHED | PTWALK_WRITABLE}, {&g_icons, FAKE_VIRTUAL, PTWALK_CACHED | PTWALK_WRITABLE},
-              {&g_icon_pixels, FAKE_PIXELS, PTWALK_WRITABLE}};
+              {&g_icon_pixels, FAKE_PIXELS, PTWALK_CACHED}};
 static int proc_next(uint32_t pid, uint64_t from, uint64_t *start, uint64_t *len, int *flags)
 {
     (void)pid, *start = 0;
@@ -613,19 +613,13 @@ static int told(const char *what)
     return yes;
 }
 
-/* how many of the game's 58 pictures of buttons have a colour; -1: some of them are as they were */
-static int coloured(void)
+/* the pictures of Options and the touchpad are ours, and only those */
+static int icons_ours(void)
 {
-    static uint8_t px[FAKE_SIDE * FAKE_SIDE][4];
-    int n = 0, same = 0;
-    for (int i = 0; i < FAKE_ICONS; i++) {
-        int c = 0;
-        fake_look(g_icon_pixels + 4096 * i, px[0]);
-        for (int k = 0; k < FAKE_SIDE * FAKE_SIDE; k++)
-            c |= px[k][3] > 8 && (abs(px[k][0] - px[k][1]) > 8 || abs(px[k][1] - px[k][2]) > 8);
-        n += c, same += !memcmp(g_icon_pixels + 4096 * i, g_icons_were + 4096 * i, 4096);
-    }
-    return n ? n : same ? -1 : 0;
+    int ok = 1;
+    for (int i = 0; i < FAKE_PIXELS / 4096; i++)
+        ok &= !memcmp(g_icon_pixels + 4096 * i, i == 38 || i == 39 ? g_pads_ours[i - 38] : g_icons_were + 4096 * i, 4096);
+    return ok;
 }
 static int icons_back(void) { return !memcmp(g_icon_pixels, g_icons_were, FAKE_PIXELS); }
 
@@ -807,7 +801,7 @@ int main(int argc, char **argv)
     *(uint32_t *)(g_base + 0x83ec41c) = g_wide;
     g_icons = mmap(NULL, FAKE_VIRTUAL, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     g_icon_pixels = mmap(NULL, FAKE_PIXELS, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-    fake_dictionary(g_icons, g_icon_pixels, ""), memcpy(g_icons_were, g_icon_pixels, FAKE_PIXELS);
+    fake_dictionary(g_icons, g_icon_pixels), memcpy(g_icons_were, g_icon_pixels, FAKE_PIXELS);
     uint32_t *const site = (uint32_t *)(g_base + FN_PLACE[F_GET_PLAYER_PED]), *const cave = (uint32_t *)(g_base + INJ_CAVE);
     const uint32_t online = FN_PLACE[F_NETWORK_IS_SESSION_STARTED];
     CHECK(!online || online > 0x400000); /* when it's known, this test still places the rest */
@@ -908,7 +902,7 @@ int main(int argc, char **argv)
     for (int i = 0; i < 200 && !g_pads.root; i++)
         frames(1), told("");
     CHECK(g_pads.root == (uint64_t)g_icons), frames(40);
-    CHECK(!coloured());
+    CHECK(icons_ours());
 
     /* what was kept from the last time */
     CHECK(!calls(F_DRAW_RECT));
@@ -1114,7 +1108,7 @@ int main(int argc, char **argv)
     do_row("Controller"), told(""), CHECK(go("Trigger strength")), taps(LEFT, 6); /* down to nothing */
     CHECK(told("S triggers=0")), picture("25-controller");
     CHECK(go("DualSense buttons")), told(""), tap(CROSS), CHECK(told("S dualsense_buttons=0")), frames(40), CHECK(icons_back());
-    tap(CROSS), CHECK(told("S dualsense_buttons=1")), frames(40), CHECK(!coloured());
+    tap(CROSS), CHECK(told("S dualsense_buttons=1")), frames(40), CHECK(icons_ours());
     CHECK(go("Trigger strength"));
     CHECK(!g_trigger.p[8] && !g_trigger.p[64]), taps(RIGHT, 5), tap(CIRCLE);
     do_row("Settings"), told(""), picture("26-settings"), CHECK(go("Colours")), tap(RIGHT);
@@ -1191,7 +1185,7 @@ int main(int argc, char **argv)
     open_at("Player/Can't be hurt"), toggle(), frames(40);
     if (icons_back())
         open_at("Controller/DualSense buttons"), toggle(), frames(40);
-    CHECK(!coloured());
+    CHECK(icons_ours());
     CHECK(LAST(SET_PLAYER_INVINCIBLE)[1].i == 1);
     g_online = 1, frames(3);
     CHECK(LAST(SET_PLAYER_INVINCIBLE)[1].i == 0 && told("the core is off"));

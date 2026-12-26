@@ -18,15 +18,6 @@ enum {
 #define KEPT 1200
 #define HOST_MAGIC 0x32524452u /* "RDR2" */
 
-/* One of the game's pictures of a button, as the payload found it (src/pads.h). */
-enum { PAD_ICON_ANY, PAD_ICON_OPTIONS, PAD_ICON_TOUCHPAD };
-#define PAD_ICONS 160
-typedef struct {
-    uint64_t pixels;
-    uint32_t blocks; /* 4x4 pixels each, or one pixel in the formats without blocks */
-    uint16_t wide, high;
-    uint8_t format, mode, levels, what; /* DXGI's number, the console's tile mode, mip levels, PAD_ICON_* */
-} pad_icon;
 /* What the payload says to a "B" packet. */
 enum { PADS_LOOKING, PADS_FOUND, PADS_NONE };
 
@@ -53,13 +44,12 @@ typedef struct {
     int32_t bullets; /* 1: scripts can fire shots out of nowhere */
     int32_t report; /* 1: what is chosen, and how the game runs, go into the log */
     char options[KEPT], favourites[KEPT], places[KEPT]; /* what the menu kept, in its own words */
-    /* the payload's answer: the icons, then what it found, then the number of the question */
-    pad_icon pads[PAD_ICONS];
-    uint32_t pads_count, pads_found, pads_answer;
+    uint32_t pads_found, pads_answer; /* the payload's answer: PADS_*, then the number of the question */
 } core_host;
 
 /* The core's messages, one a packet: a letter, a space, text.
- *   B <n>: look for the button pictures, once; the answer goes into the table above
+ *   B <n>: look for the button pictures, once, and make them a DualSense's when n is odd, the game's
+ *          own when it's even; the answer goes into the table above
  *   L <line for the log>      S <key>=<value for settings.ini>, up to KEPT long */
 
 #endif
