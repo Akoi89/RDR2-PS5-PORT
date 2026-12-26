@@ -18,12 +18,12 @@ everything back.
 - 60 fps performance mode or 30 fps quality mode. You can switch while you play
 - No more freezing at 60, see [60 fps](#60-fps)
 - The PS4 Pro's 4K checkerboard picture, on 1080p TVs too, and lower render resolutions
-- 38 graphics settings from the PC version, as two presets or one by one
+- 38 graphics settings from the PC version, as two presets or one by one. A preset only turns things up
 
 **DualSense**
 - Adaptive triggers with their own feel for each weapon
 - The light bar shows your health, Dead Eye and wanted state
-- DualSense button pictures in the game's own prompts, and its name in the game's texts
+- The game's hints show a DualSense's Options button and touchpad, and its texts call it a DualSense
 
 **Home screen**
 - RDR2 Launcher, dressed in the artwork of your own copy
@@ -86,7 +86,7 @@ The launcher's pages change most settings. All of them are in `/data/rdr2-ps5-po
 | `render_scale` | `0` full, `5` 1800p, `3` 1620p, `2` 1440p, `1` 1080p |
 | `triggers` | trigger strength, `0` (off) to `100` |
 | `light_bar` | `1`: health, Dead Eye and the law on the light bar |
-| `dualsense_buttons` | `1`: DualSense buttons and name in the game |
+| `dualsense_buttons` | `1`: a DualSense's Options, touchpad and name in the game |
 | `menu` | `1`: the story mode menu |
 | `mods` | `1`: use the mods folder |
 | `words` | `1`: use `words.txt`. `2`: also write the game's texts to `texts.txt` |
@@ -101,15 +101,18 @@ If something goes wrong, `port.log` in the same folder says what happened.
 ## 60 fps
 
 RDR2 1.32 can freeze at 60 fps: the picture stops and gets a bit darker, and the game never comes back. It
-froze on me four times in 49 minutes. I found out why, and it isn't down to one patch. The game gives the graphics chip its drawing and its lighting
-work separately, and they wait for each other through the same few numbers in every frame. At 30 fps one frame
-is done long before the next. At 60 the next frame's lighting can start too early, take the last frame's
-number, and then both sides wait forever.
+froze on me four times in 49 minutes. I found out why, and it isn't down to one patch.
+
+The game gives the graphics chip its drawing and its lighting work separately, and they wait for each other
+through the same few numbers in every frame. At 30 fps one frame is done long before the next. At 60 the next
+frame's lighting can start too early, take the last frame's number, and then both sides wait forever.
 
 The port makes the lighting wait until its own frame has started. The fix is in
 [src/order.h](src/order.h), under 200 bytes, and other 60 fps patches can use it under the GPL-3.0.
 
-@@RESULT@@
+With it I played an hour on my PS5, 57 minutes of that at 60, and it didn't freeze once. That was riding,
+cutscenes, a shootout and loading other parts of the map, all early in the story. It averaged 59.9 fps and
+only dipped, to 57 at the lowest, while a new area loaded. I haven't tested Saint Denis at 60 yet.
 
 ## Mods
 
