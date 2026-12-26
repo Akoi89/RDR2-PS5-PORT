@@ -141,7 +141,11 @@ The port makes the lighting wait until its own frame has started. The fix is in
 
 With it I played an hour on my PS5, 57 minutes of that at 60, and it didn't freeze once. That was riding,
 cutscenes, a shootout and loading other parts of the map, all early in the story. It averaged 59.9 fps and
-only dipped, to 57 at the lowest, while a new area loaded. I haven't tested Saint Denis at 60 yet.
+only dipped, to 57 at the lowest, while a new area loaded.
+
+Later I went through 21 towns and places in one go, Saint Denis among them, and every one averaged 59.9 fps.
+A thunderstorm in Saint Denis at night still averages 59.5 or more, but loses single frames. Set `graphics`
+to `stock` if you notice them.
 
 ## Mods
 
