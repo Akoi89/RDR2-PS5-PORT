@@ -165,6 +165,12 @@ Textures (`.ytd`) and data tables (`.ymt`) have to be converted first with
 [rdr2-ps4-modding](https://github.com/bt-rs/rdr2-ps4-modding), and whole `.rpf` archives don't work. So far
 only a small text file has been tried on a console, so tell me what works for you.
 
+## Planned
+
+- The launcher's settings inside the game: a tab of their own in RDR2's settings menu, the way
+  [Leonida Enhanced Edition](https://github.com/lowbit/leonida-enhanced-edition) does it in GTA 6. Then you won't need
+  the launcher to change something.
+
 ## Building
 
 ```sh
