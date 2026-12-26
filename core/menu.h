@@ -654,8 +654,12 @@ static void menu_draw(float dt, uint64_t now)
     draw_header();
     words(g_menu.at[g_menu.depth].title, EDGE, WIDE - 130, HEADER + 34, 33, PAPER_HEX, LEFT | TITLE);
     if (n) {
-        char c[32], *to = put_int(c, c + sizeof(c), at + 1);
-        put_int(put(to, c + sizeof(c), " / "), c + sizeof(c), n);
+        int heads = 0, above = 0; /* the headings don't count */
+        for (int i = 0; p->rows && i < n; i++)
+            if (p->rows[i].kind == ROW_HEAD)
+                heads++, above += i < at;
+        char c[32], *to = put_int(c, c + sizeof(c), at + 1 - above);
+        put_int(put(to, c + sizeof(c), " / "), c + sizeof(c), n - heads);
         int length = 0;
         while (g_menu.at[g_menu.depth].title[length])
             length++;

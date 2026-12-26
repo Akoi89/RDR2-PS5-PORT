@@ -930,6 +930,12 @@ int main(int argc, char **argv)
         CHECK(fabsf(g_screen.button[i].top + g_screen.button[i].bottom - 2 * g_screen.button[i].y) < 0.1f && g_screen.button[i].bottom - g_screen.button[i].top > 14);
     }
     picture("01-main");
+    int rows; /* a page with headings: the number is that of the option, the last one is the last */
+    do_row("Settings"), lit();
+    CHECK(at_row(&rows) == 1 && rows == 8);
+    tap(UP), lit();
+    CHECK(at_row(NULL) == rows), tap(DOWN), tap(CIRCLE);
+    CHECK(go("Favourites"));
     do_row("Favourites");
     CHECK(!strcmp(lit(), "Endless stamina"));
     tap(CIRCLE), do_row("Player");
