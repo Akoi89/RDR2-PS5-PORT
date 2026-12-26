@@ -6,8 +6,6 @@ A free, unofficial mod for Red Dead Redemption 2, played on a jailbroken PS5. 60
 DualSense triggers and a story mode menu, all from one app on your home screen. You need your own copy of the
 game.
 
-![RDR2 Launcher](docs/launcher.jpg)
-
 ![The menu in the game](docs/menu.jpg)
 
 It changes the game in memory while it runs. Your game's files stay as they are, and closing the game puts
