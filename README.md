@@ -167,18 +167,6 @@ Textures (`.ytd`) and data tables (`.ymt`) have to be converted first with
 [rdr2-ps4-modding](https://github.com/bt-rs/rdr2-ps4-modding), and whole `.rpf` archives don't work. So far
 only a small text file has been tried on a console, so tell me what works for you.
 
-## Your own words
-
-`/data/rdr2-ps5-port/words.txt` is made the first time the port runs. Each line is one text of the game:
-
-```
-0x1A2B3C4D = My words
-PM_SOME_NAME = A text's name works too, and \n starts a new line
-```
-
-To find a text's number, set `words=2` and start story mode once. `texts.txt` then has every text the game had
-loaded, with its number. Start the game again after a change.
-
 ## Building
 
 ```sh
