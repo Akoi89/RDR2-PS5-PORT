@@ -76,7 +76,7 @@ You can also load `rdr2-ps5-port.elf` yourself and then start the game.
 
 In story mode, hold R3 and press Right on the D-pad to open the menu. Square makes a row a favourite. Every
 option starts switched off, and it's off again next time unless you turn on *Keep them for next time*. The
-ones that change your save say so.
+ones that change your save say so. I haven't tried every row on a console yet, so tell me if one does nothing.
 
 Story mode only. If an online session starts, the menu and the effects undo everything and stay off until
 you start the game again.
@@ -211,7 +211,8 @@ Every release gets posted on Discord, and it's the quickest place to get help: [
   itself built on **[KurohaXR](https://github.com/KurohaXR/rdr2-60fps-autopatch)**'s. The patch is **Jao**'s, and
   the memory code is from **OpenSourcereR**'s [ps5debug-NG](https://github.com/OpenSourcereR-dev/ps5debug-NG)
 - **[Evasion3356](https://github.com/Evasion3356/Rampagio)**: Rampagio, which the menu is based on
-- **[Halen84](https://github.com/Halen84/RDR2-Native-Menu-Base)**: drawing a menu the way the game does
+- **[Halen84](https://github.com/Halen84/RDR2-Native-Menu-Base)**: drawing a menu the way the game does, and the script
+  listings that showed how its honor bar works
 - **[OldKrab](https://github.com/OldKrab/rdr2-dualsense)**: how each weapon's trigger feels
 - **[elripalda](https://github.com/elripalda/gta4-ps5)**: the launcher's layout
 - **[BlackBear](https://github.com/BlackBearRevived/ps5-native-app-boilerplate)** and
