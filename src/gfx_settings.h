@@ -18,6 +18,9 @@
  *          room for
  * KEEP     the preset leaves the game's own value
  *
+ * A preset only ever raises a setting. The game picks its own values for the console and the TV first,
+ * and on a PS5 some of those are higher than ours. A value of the player's own is used as it is.
+ *
  * Left out on purpose: the screen mode, scalingMode and checkerboardEnabled (the payload's
  * resolution settings do those together, one alone gives a small picture in the corner), msaa and
  * the graphics API. */

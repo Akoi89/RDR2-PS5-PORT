@@ -669,7 +669,8 @@ static const struct {
 } GFX_ROWS[] = {GFX_SETTINGS(GFX_ROW)};
 #define GFX_COUNT (sizeof(GFX_ROWS) / sizeof(GFX_ROWS[0]))
 static float g_gfx[GFX_COUNT];
-static unsigned g_gfx_count; /* how many of them we set */
+static int g_gfx_own[GFX_COUNT]; /* the player's own value, which may also be lower than the game's */
+static unsigned g_gfx_count;     /* how many of them we set */
 static int g_gfx_preset;
 static const char *const GFX_NAME[] = {"stock", "quality", "ultra"};
 
@@ -840,7 +841,8 @@ static void load_settings(void) {
         preset = g_fps == 30 ? GFX_QUALITY : GFX_STOCK;
     g_gfx_preset = preset;
     for (i = 0; i < GFX_COUNT; i++) {
-        g_gfx[i] = own[i] >= 0 ? own[i] : GFX_ROWS[i].preset[preset];
+        g_gfx_own[i] = own[i] >= 0;
+        g_gfx[i] = g_gfx_own[i] ? own[i] : GFX_ROWS[i].preset[preset];
         g_gfx_count += g_gfx[i] >= 0;
     }
 }
@@ -910,11 +912,16 @@ static uint32_t build_fake_cave(uint64_t base, uint8_t out[RES_CAVE_ROOM]) {
 }
 
 /* The graphics cave: each setting we change stored in the live node (r12), before the apply step
- * reads any of them, then on to the fake-4K cave for the code that was there. */
+ * reads any of them, then on to the fake-4K cave for the code that was there.
+ *
+ * By then the node holds what the game picked for this console and TV, and a PS4 Pro has several of
+ * them at ultra already. A preset only raises them:
+ *   cmp dword [r12+off], value; jae next; mov dword [r12+off], value; next:
+ * (as whole numbers, which orders fractions above 0 the same way). The switches only go on. */
 static uint32_t build_gfx_cave(uint64_t base, uint8_t out[GFX_CAVE_ROOM]) {
     uint32_t n = 0, v;
     unsigned i;
-    _Static_assert(GFX_COUNT * 12 + 5 <= GFX_CAVE_ROOM, "the graphics cave is full");
+    _Static_assert(GFX_COUNT * 26 + 5 <= GFX_CAVE_ROOM, "the graphics cave is full");
     for (i = 0; i < GFX_COUNT; i++) {
         if (g_gfx[i] < 0)
             continue;
@@ -930,6 +937,15 @@ static uint32_t build_gfx_cave(uint64_t base, uint8_t out[GFX_CAVE_ROOM]) {
             memcpy(&v, &g_gfx[i], sizeof(v));
         else
             v = (uint32_t)g_gfx[i];
+        if (!g_gfx_own[i]) {
+            static const uint8_t cmp[4] = {0x41, 0x81, 0xbc, 0x24};
+            memcpy(out + n, cmp, sizeof(cmp));
+            put32le(out + n + 4, GFX_ROWS[i].off);
+            put32le(out + n + 8, v);
+            out[n + 12] = 0x73; /* jae, over the 12 bytes of the mov */
+            out[n + 13] = 12;
+            n += 14;
+        }
         n = emit_r12_set(out, n, GFX_ROWS[i].off, v);
     }
     out[n++] = 0xe9; /* jmp fake-4K cave */

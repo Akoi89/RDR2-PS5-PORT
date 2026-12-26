@@ -124,6 +124,22 @@ def rows():
 
 ROWS = rows()
 
+# What the game picks by itself on a PS4 Pro (and a PS5) with a 4K TV, from its own code for it at 0x783e20
+PRO = {"shadowSoftShadows": 3, "motionBlur": 1, "particleLightingQuality": 2, "waterRefractionQuality": 2,
+       "waterReflectionQuality": 2, "waterSimulationQuality": 2, "waterLightingQuality": 2, "furDisplayQuality": 2,
+       "shadowParticleShadows": 1, "directionalScreenSpaceShadowQuality": 1.0, "scatteringVolumeQuality": 1,
+       "volumetricsRaymarchQuality": 1, "volumetricsLightingQuality": 1, "terrainShadowQuality": 1,
+       "decalQuality": 2, "snowGlints": 1, "POMQuality": 3, "lodScale": 1.0, "grassLod": 1.0,
+       "sharpenIntensity": 1.0, "treeQuality": 2, "deepsurfaceQuality": 3, "treeTessellationEnabled": 1,
+       "tessellation": 2, "shadowQuality": 2, "ssao": 1, "textureQuality": 3, "particleQuality": 2,
+       "lightingQuality": 3, "ambientLightingQuality": 1, "taa": 2}
+
+
+def as_on_a_pro(con):
+    for name, v in PRO.items():
+        off, kind = ROWS[name]
+        con._put(rs.NODE + off, bytes([v]) if kind == "B" else struct.pack("<f" if kind == "F" else "<I", v))
+
 
 def node(con, name):
     off, kind = ROWS[name]
@@ -191,6 +207,29 @@ def main():
     check("nothing else in the node changed", untouched(con), changed(con))
     check("sizes still 4K checkerboard",
           con.sizes() == (1920, 2160, 1920, 2160, 3840, 2160), con.sizes())
+
+    scenario("a preset never lowers what the game has picked itself")
+    for preset, higher in (("quality", {"shadowGrassShadows": 1, "shadowLongShadows": 1, "terrainShadowQuality": 2,
+                                        "volumetricsLightingQuality": 2, "ssao": 2, "ambientLightingQuality": 2,
+                                        "anisotropicFiltering": 16, "grassLod": 1.75}),
+                           ("ultra", {"shadowGrassShadows": 2, "shadowLongShadows": 1, "terrainShadowQuality": 2,
+                                      "volumetricsLightingQuality": 2, "ssao": 3, "ambientLightingQuality": 3,
+                                      "anisotropicFiltering": 16, "grassLod": 2.25, "shadowQuality": 3,
+                                      "farShadowQuality": 3, "reflectionQuality": 2, "mirrorQuality": 2,
+                                      "particleQuality": 3, "scatteringVolumeQuality": 2,
+                                      "volumetricsRaymarchQuality": 2})):
+        con = Console(tmp, [NO_GAME, RDR2])
+        as_on_a_pro(con)
+        rc, toasts, log = run(exe, tmp, con, settings=f"fps=30\ngraphics={preset}\n")
+        check(f"{preset}: exit 0, ran clean", rc == 0 and not con.errors, con.errors)
+        now = {n: node(con, n) for n in ROWS}
+        want = {n: higher.get(n, PRO.get(n, 0)) for n in ROWS}
+        check(f"{preset}: these are higher, the rest is the game's own", now == want,
+              {n: (now[n], want[n]) for n in ROWS if now[n] != want[n]})
+    con = Console(tmp, [NO_GAME, RDR2])
+    as_on_a_pro(con)
+    rc, toasts, log = run(exe, tmp, con, settings="fps=30\ngraphics=quality\nlightingQuality=1\ngrassLod=0.5\n")
+    check("the player's own can be lower", node(con, "lightingQuality") == 1 and node(con, "grassLod") == 0.5)
 
     scenario("graphics without fake 4K")
     con = Console(tmp, [NO_GAME, RDR2])

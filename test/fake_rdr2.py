@@ -180,9 +180,9 @@ class FakeConsole:
             elif b[:4] == b"\x41\x81\xbc\x24":  # cmp dword [r12+d], imm32
                 flags = (u32(self.get(r12d(b), 4)), u32(b[8:12]))
                 addr += 12
-            elif b[0] in (0x75, 0x76, 0xeb):  # jne / jbe / jmp rel8
-                take = {0x75: flags[0] != flags[1], 0x76: flags[0] <= flags[1],
-                        0xeb: True}[b[0]]
+            elif b[0] in (0x73, 0x75, 0x76, 0xeb):  # jae / jne / jbe / jmp rel8
+                take = b[0] == 0xeb or {0x73: flags[0] >= flags[1], 0x75: flags[0] != flags[1],
+                                        0x76: flags[0] <= flags[1]}[b[0]]
                 addr += 2 + (struct.unpack("<b", b[1:2])[0] if take else 0)
             elif b[:4] == b"\x41\xc7\x84\x24":  # mov dword [r12+d], imm32
                 self._put(r12d(b), b[8:12])
