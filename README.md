@@ -2,7 +2,7 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-Support_this_project-8466FF?style=for-the-badge&logo=buymeacoffee&logoColor=white)](https://buymeacoffee.com/theghostonline) [![Ko-fi](https://img.shields.io/badge/Ko--fi-8466FF?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/theghostonline) [![Discord](https://img.shields.io/badge/Discord-%23rdr2--ps5--port-8466FF?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/CPMG3FQkbe)
 
-A free, unofficial mod for Red Dead Redemption 2 on PS4, played on a jailbroken PS5. 60 fps, better graphics,
+A free, unofficial mod for Red Dead Redemption 2, played on a jailbroken PS5. 60 fps, better graphics,
 DualSense triggers and a story mode menu, all from one app on your home screen. You need your own copy of the
 game.
 
