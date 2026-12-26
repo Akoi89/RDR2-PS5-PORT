@@ -184,6 +184,7 @@ Every release gets posted on Discord, and it's the quickest place to get help: [
 - **[BlackBear](https://github.com/BlackBearRevived/ps5-native-app-boilerplate)** and
   **[John Törnblom](https://github.com/ps5-payload-dev/sdk)**: the tools that make PS5 apps and payloads
 - **[jamesst20](https://github.com/jamesst20/OpenLeonidaMenu)**: how a menu gets into a running game
+- **[bt-rs](https://github.com/bt-rs/rdr2-ps4-modding)**: how the PS4 version stores its pictures
 - **[ricardoofnl](https://github.com/ricardoofnl/cowboy-menu)**, **fresnohernandez99**, **femga** and
   **SuleMareVientu**: where 1.32 keeps its script functions, graphics settings, pictures and the snipers' shots
 
