@@ -118,10 +118,12 @@ typedef struct {
 static seen g_seen[F_COUNT];
 static volatile int g_frame, g_run;
 static int g_loading, g_paused, g_online, g_mounted, g_dead_ped, g_rounds = 6, g_shooting, g_ready = 1, g_health = 200, g_wanted;
+static int g_faces_asked, drank;
+static char g_bar_text[2][32]; /* the picture of the honor in the pause menu: its file, its name */
 static uint32_t g_weapon = 0x169f59f7;
 static int g_driving, g_aimed, g_next_entity = 8000, g_gone[4096], g_full_bag;
 static int g_born[4096], g_limp[12096], g_mission; /* when an entity was made; who lies limp */
-static int g_locked, g_unhurt; /* what the aiming help holds on to; nothing hurts the player */
+static int g_locked, g_unhurt, g_in_air; /* what the aiming help holds on to; nothing hurts the player */
 static uint32_t g_model = 0x0d7114c9; /* Arthur's */
 static uint32_t g_disabled; /* PAD_* the core took this frame */
 static float g_at[3] = {100, 200, 40}, g_ground = 55;
@@ -299,6 +301,12 @@ static void native(context *c, int i)
     switch (i) {
     case F_GET_PLAYER_PED: case F_PLAYER_PED_ID: c->ret->i = g_loading ? 0 : g_dead_ped ? 4611 : 4610; break;
     case F_GET_FRAME_COUNT: c->ret->i = g_frame; break;
+    case F_GET_GAME_TIMER: c->ret->i = 50000; break;
+    case F_REQUEST_ANIM_DICT: g_faces_asked = g_frame; break;
+    case F_HAS_ANIM_DICT_LOADED: c->ret->i = g_faces_asked && g_frame > g_faces_asked + 40; break;
+    case F__DATABINDING_GET_DATA_CONTAINER_FROM_PATH: c->ret->i = !strcmp(a[0].p, "RPGStatusIcons") ? 900 : 0; break;
+    case F_DATABINDING_IS_ENTRY_VALID: c->ret->i = a[0].i >= 900; break;
+    case F__DATABINDING_WRITE_DATA_STRING: snprintf(g_bar_text[a[0].i == 931], sizeof(g_bar_text[0]), "%s", (const char *)a[1].p); break;
     case F_IS_PLAYER_CONTROL_ON: c->ret->i = !g_loading; break;
     case F_IS_PAUSE_MENU_ACTIVE: c->ret->i = g_paused; break;
     case F_NETWORK_IS_SESSION_STARTED: c->ret->i = g_online; break;
@@ -335,6 +343,7 @@ static void native(context *c, int i)
         CHECK(!is_gone(a[0].i));
         break;
     case F_DOES_CAM_EXIST: case F_HAS_STREAMED_TEXTURE_DICT_LOADED:
+    case F_IS_PED_MALE: case F_DOES_ANIM_DICT_EXIST:
     case F_HAS_SCRIPT_LOADED: case F_IS_WEAPON_VALID: case F_CREATE_ITEMSET: case F_IS_PED_ARMED:
     case F__ITEMDATABASE_IS_KEY_VALID: case F__INVENTORY_IS_GUID_VALID: case F_ITEMDATABASE_FILLOUT_ITEM_INFO:
     case F_PLAY_PED_AMBIENT_SPEECH_NATIVE: case F_HAS_ENTITY_CLEAR_LOS_TO_ENTITY: case F_GET_IS_TASK_ACTIVE: case F_IS_PED_JUMPING:
@@ -370,6 +379,7 @@ static void native(context *c, int i)
     case F_GET_PLAYER_TARGET_ENTITY: *(int *)a[1].p = g_locked, c->ret->i = g_locked != 0; break;
     case F_ADD_OWNED_EXPLOSION: CHECK(a[1].f != 0 || a[2].f != 0 || a[3].f != 0); break; /* not in the middle of the map */
     case F_SET_PLAYER_INVINCIBLE: g_unhurt = a[1].i; break;
+    case F_IS_ENTITY_IN_AIR: c->ret->i = g_in_air; break;
     case F_GET_SCREEN_COORD_FROM_WORLD_COORD: *(float *)a[3].p = 0.4f, *(float *)a[4].p = 0.4f, c->ret->i = 1; break;
     case F_TEST_VERTICAL_PROBE_AGAINST_ALL_WATER: *(float *)a[4].p = g_at[2] + 1, c->ret->i = 1; break;
     case F_GET_ENTITY_SPEED: c->ret->f = 10; break;
@@ -808,6 +818,17 @@ static void registers(int i, uint32_t at, uint32_t function)
     memcpy(g_base + at + 10, "\x48\x8d\x15", 3), memcpy(g_base + at + 13, &far, 4);
 }
 
+/* the other way: the hash waits in r13 while its neighbour is registered */
+static void registers_kept(int i, uint32_t hash_at, uint32_t at, uint32_t function)
+{
+    const int32_t far = (int32_t)(function - (at + 7)), other = 0x100;
+    memcpy(g_base + hash_at, "\x49\xbd", 2), memcpy(g_base + hash_at + 2, &FN_HASH[i], 8);
+    memcpy(g_base + at - 21, "\x48\x8d\x15", 3), memcpy(g_base + at - 18, &other, 4);
+    memcpy(g_base + at - 14, "\xff\xc3\x49\x8d\x4d\x01\x49\x89\x4c\xc6\x48", 11);
+    memcpy(g_base + at, "\x48\x8d\x0d", 3), memcpy(g_base + at + 3, &far, 4);
+    memcpy(g_base + at + 7, "\xff\xc3\x4d\x89\x6c\xc6\x48", 7);
+}
+
 int main(int argc, char **argv)
 {
     pthread_t thread;
@@ -887,6 +908,8 @@ int main(int argc, char **argv)
             FN_PLACE[i] = 0x1111;
     }
     registers(F_GET_FRAME_COUNT, 0x23fff00, 0x2222); /* registered twice: the place we know counts */
+    memset(g_base + 0x2400000 + 32 * F__ENABLE_HUD_CONTEXT, 0, 32);
+    registers_kept(F__ENABLE_HUD_CONTEXT, 0x23f0000 - 6, 0x23f0040, g_at_home[F__ENABLE_HUD_CONTEXT]);
     memset(g_base + 0x2400000 + 32 * F_CREATE_PED, 0, 32);
     CHECK(strstr(inject(1, (uint64_t)g_base, &host, patient), "lacks 1 of the")); /* not with one of them missing */
     CHECK(FN_PLACE[F_GET_PLAYER_PED] == 0x1111 && !memcmp(site, before, sizeof(before)) && all_zero((uint8_t *)cave, INJ_LEN));
@@ -987,6 +1010,25 @@ int main(int argc, char **argv)
     picture("03-player-on");
     tap(CROSS); /* can be hurt again */
     CHECK(LAST(SET_PLAYER_INVINCIBLE)[1].i == 0);
+    /* high jumps, and the end of a flight, land softly */
+    before_calls = calls(F_SET_PLAYER_INVINCIBLE), CHECK(go("Jumping")), tap(RIGHT), g_in_air = 1, frames(9), g_in_air = 0, frames(90);
+    CHECK(calls(F_SET_PLAYER_INVINCIBLE) == before_calls), tap(RIGHT), frames(9), CHECK(calls(F_SET_PLAYER_INVINCIBLE) == before_calls);
+    g_in_air = 1, frames(200), CHECK(calls(F_SET_PLAYER_INVINCIBLE) == before_calls + 1 && LAST(SET_PLAYER_INVINCIBLE)[1].i == 1);
+    g_in_air = 0, frames(30), CHECK(LAST(SET_PLAYER_INVINCIBLE)[1].i == 1), frames(40), CHECK(LAST(SET_PLAYER_INVINCIBLE)[1].i == 0);
+    taps(LEFT, 2), before_calls = calls(F_SET_PLAYER_INVINCIBLE), CHECK(go("Flying")), tap(RIGHT), frames(80);
+    CHECK(calls(F_SET_PLAYER_INVINCIBLE) == before_calls), tap(LEFT), g_in_air = 1, frames(100), CHECK(LAST(SET_PLAYER_INVINCIBLE)[1].i == 1);
+    g_in_air = 0, frames(70), CHECK(LAST(SET_PLAYER_INVINCIBLE)[1].i == 0 && calls(F_SET_PLAYER_INVINCIBLE) == before_calls + 2);
+    /* drunk: the walk, the camera and the blur once, the drink itself in every frame */
+    CHECK(go("Drunk")), tap(RIGHT), frames(3);
+    CHECK(!strcmp(LAST(_SET_PED_DESIRED_LOCO_MOTION_TYPE)[1].s, "slightly drunk") && LAST(SHAKE_GAMEPLAY_CAM)[1].f == 0.1f && LAST(SET_PED_IS_DRUNK)[1].i == 1);
+    CHECK(!strcmp(LAST(ANIMPOSTFX_PLAY)[0].s, "PlayerDrunk01") && LAST(_ANIMPOSTFX_SET_STRENGTH)[1].f == 0.1f);
+    before_calls = calls(F_SHAKE_GAMEPLAY_CAM), drank = calls(F__SET_PED_DRUNKNESS), frames(300);
+    CHECK(calls(F_SHAKE_GAMEPLAY_CAM) == before_calls && calls(F__SET_PED_DRUNKNESS) == drank + 300);
+    CHECK(LAST(_SET_PED_DRUNKNESS)[2].f == 0.1f && LAST(_SET_PED_MOTIVATION)[1].i == 10 && LAST(_SET_PED_MOTIVATION)[2].f == 0.1f);
+    taps(RIGHT, 9), CHECK(!strcmp(LAST(_SET_PED_DESIRED_LOCO_MOTION_TYPE)[1].s, "very_drunk") && LAST(SHAKE_GAMEPLAY_CAM)[1].f == 1);
+    since = g_frame, taps(LEFT, 10), CHECK(FRESH(STOP_GAMEPLAY_CAM_SHAKING) && FRESH(_CLEAR_PED_DESIRED_LOCO_MOTION_TYPE) && !LAST(SET_PED_IS_DRUNK)[1].i);
+    CHECK(FRESH(ANIMPOSTFX_STOP) && !LAST(_SET_PED_DRUNKNESS)[1].i && LAST(_SET_PED_MOTIVATION)[2].f == 0);
+    drank = calls(F__SET_PED_DRUNKNESS), frames(100), CHECK(calls(F__SET_PED_DRUNKNESS) == drank); /* then nothing at all */
     CHECK(go("Invisible"));
     told(""), tap(SQUARE);
     char want[80];
@@ -1038,9 +1080,28 @@ int main(int argc, char **argv)
     tap(CROSS);
     CHECK((int)block[11170] == 240 && LAST(STAT_ID_SET_INT)[1].i == 240);
     block[7898] = 1 << 6, do_row("Lowest honor");
-    CHECK((int)block[11170] == -320);
-    do_row("Keep my honor as it is"), *(int *)&block[11170] = 5, frames(3);
-    CHECK((int)block[11170] == -320), tap(CROSS), tap(CIRCLE);
+    CHECK((int)block[11170] == -320 && !calls(F__DATABINDING_WRITE_DATA_INT));
+    /* the bar on the screen and the picture in the pause menu: where the game keeps their handles */
+    static uint64_t eighth[0x40000];
+    uint64_t *icons = &eighth[1954819 & 0x3ffff];
+    for (int i = 4; i < 50; i++)
+        icons[i] = 900 + (uint64_t)i;
+    ((uint64_t *)(g_base + 0x940f7b8))[7] = (uint64_t)eighth, g_base[0x940f9b8 + 7] = 1;
+    icons[0] = 12, tap(CROSS); /* something else is there: nothing is written */
+    CHECK(!calls(F__DATABINDING_WRITE_DATA_INT) && !icons[2]);
+    icons[0] = 900, tap(CROSS);
+    CHECK(LAST(_DATABINDING_WRITE_DATA_INT)[0].i == 904 && LAST(_DATABINDING_WRITE_DATA_INT)[1].i == 1);
+    CHECK((int)icons[1] == 54000 && icons[2] == 1 && LAST(_ENABLE_HUD_CONTEXT)[0].u == 0x074132ef);
+    CHECK(!strcmp(g_bar_text[0], "pausemenu_player"));
+    static const struct { const char *row; int level; const char *picture; } bars[] = {
+        {"In the middle", 9, "HONOR_GOOD_1"}, {"Good", 12, "HONOR_GOOD_4"}, {"Highest honor", 16, "HONOR_GOOD_8"},
+        {"Bad", 5, "HONOR_BAD_4"}, {"Lowest honor", 1, "HONOR_BAD_8"}};
+    for (unsigned i = 0; i < 5; i++) {
+        do_row(bars[i].row);
+        CHECK(LAST(_DATABINDING_WRITE_DATA_INT)[1].i == bars[i].level && !strcmp(g_bar_text[1], bars[i].picture));
+    }
+    icons[2] = 0, do_row("Keep my honor as it is"), *(int *)&block[11170] = 5, frames(3);
+    CHECK((int)block[11170] == -320 && !icons[2]), tap(CROSS), tap(CIRCLE); /* kept without showing the bar */
     do_row("Satchel"), do_row("Give something"), do_row("Tonics and medicine"), lit(), tap(DOWN), tap(CROSS), frames(3), picture("12-satchel");
     const uint32_t tonic = (uint32_t)LAST(_INVENTORY_ADD_ITEM_WITH_GUID)[3].i;
     int words_ = 0;
@@ -1118,7 +1179,10 @@ int main(int argc, char **argv)
     CHECK(calls(F_SET_TIMECYCLE_MODIFIER)), taps(CIRCLE, 2);
     do_row("Moves and voice"), do_row("Emotes"), do_row("Dances"), lit(), picture("23-dances"), tap(CROSS);
     CHECK(LAST(TASK_PLAY_EMOTE_WITH_HASH)[1].i == 5), taps(CIRCLE, 3);
-    do_row("Moves and voice"), do_row("Smoke and fire"), tap(DOWN), since = g_frame, tap(CROSS), frames(5);
+    do_row("Moves and voice"), do_row("Face"), since = g_frame, tap(CROSS);
+    CHECK(!strcmp(LAST(REQUEST_ANIM_DICT)[0].s, "FACE_HUMAN@GEN_MALE@BASE") && !FRESH(SET_FACIAL_IDLE_ANIM_OVERRIDE)), frames(60);
+    CHECK(!strncmp(LAST(SET_FACIAL_IDLE_ANIM_OVERRIDE)[1].s, "mood_", 5) && !strcmp(LAST(SET_FACIAL_IDLE_ANIM_OVERRIDE)[2].s, "FACE_HUMAN@GEN_MALE@BASE"));
+    taps(CIRCLE, 2), do_row("Moves and voice"), do_row("Smoke and fire"), tap(DOWN), since = g_frame, tap(CROSS), frames(5);
     CHECK(FRESH(START_PARTICLE_FX_NON_LOOPED_ON_ENTITY) && g_script[0x6d8 / 4] == 0x5000), taps(CIRCLE, 2);
     do_row("Unlocks"), picture("24-unlocks"), tap(CIRCLE);
 

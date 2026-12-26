@@ -1176,7 +1176,17 @@ static void walk_like(int at)
 {
     _SET_PED_DESIRED_LOCO_FOR_MODEL(performer(), "DEFAULT"), _SET_PED_DESIRED_LOCO_MOTION_TYPE(performer(), text_at(ITEMS[at].more));
 }
-static void feel_like(int at) { SET_FACIAL_IDLE_ANIM_OVERRIDE(performer(), text_at(ITEMS[at].more), 0); }
+static void show_face(int at) { SET_FACIAL_IDLE_ANIM_OVERRIDE(performer(), text_at(ITEMS[at].more), g_wait.name); }
+static void feel_like(int at) /* the faces are in a file that isn't always loaded */
+{
+    const char *const faces = IS_PED_MALE(performer()) ? "FACE_HUMAN@GEN_MALE@BASE" : "FACE_HUMAN@GEN_FEMALE@BASE";
+    if (!IS_PED_HUMAN(performer()))
+        menu_say("Only people can do that");
+    else if (DOES_ANIM_DICT_EXIST(faces))
+        wait_for(WAIT_FACES, 0, faces, show_face, at);
+    else
+        SET_FACIAL_IDLE_ANIM_OVERRIDE(performer(), text_at(ITEMS[at].more), 0);
+}
 static int g_loud;
 static const char *const LOUD_NAMES[] = {"Normal", "Shouted", "Everywhere"};
 static void say_line(int at)

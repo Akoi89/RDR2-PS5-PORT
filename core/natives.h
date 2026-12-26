@@ -8,6 +8,7 @@ NATIVE void ADD_EXPLOSION(float a0, float a1, float a2, int a3, float a4, int a5
 NATIVE void ADD_OWNED_EXPLOSION(int a0, float a1, float a2, float a3, int a4, float a5, int a6, int a7, float a8) { slot r[4]; call_n(r, F_ADD_OWNED_EXPLOSION, 9, (slot[16]){arg_i(a0), arg_f(a1), arg_f(a2), arg_f(a3), arg_i(a4), arg_f(a5), arg_i(a6), arg_i(a7), arg_f(a8)}); }
 NATIVE void ADD_TO_CLOCK_TIME(int a0, int a1, int a2) { slot r[4]; call_n(r, F_ADD_TO_CLOCK_TIME, 3, (slot[16]){arg_i(a0), arg_i(a1), arg_i(a2)}); }
 NATIVE void ANIMPOSTFX_PLAY(const char *a0) { slot r[4]; call_n(r, F_ANIMPOSTFX_PLAY, 1, (slot[16]){arg_p(a0)}); }
+NATIVE void ANIMPOSTFX_STOP(const char *a0) { slot r[4]; call_n(r, F_ANIMPOSTFX_STOP, 1, (slot[16]){arg_p(a0)}); }
 NATIVE void ANIMPOSTFX_STOP_ALL(void) { slot r[4]; call_n(r, F_ANIMPOSTFX_STOP_ALL, 0, (slot[16]){{0}}); }
 NATIVE void APPLY_FORCE_TO_ENTITY(int a0, int a1, float a2, float a3, float a4, float a5, float a6, float a7, int a8, int a9, int a10, int a11, int a12, int a13) { slot r[4]; call_n(r, F_APPLY_FORCE_TO_ENTITY, 14, (slot[16]){arg_i(a0), arg_i(a1), arg_f(a2), arg_f(a3), arg_f(a4), arg_f(a5), arg_f(a6), arg_f(a7), arg_i(a8), arg_i(a9), arg_i(a10), arg_i(a11), arg_i(a12), arg_i(a13)}); }
 NATIVE int BLIP_ADD_FOR_ENTITY(uint32_t a0, int a1) { slot r[4]; call_n(r, F_BLIP_ADD_FOR_ENTITY, 2, (slot[16]){arg_u(a0), arg_i(a1)}); return (int32_t)r->i; }
@@ -33,6 +34,7 @@ NATIVE int CREATE_ITEMSET(int a0) { slot r[4]; call_n(r, F_CREATE_ITEMSET, 1, (s
 NATIVE int CREATE_OBJECT(uint32_t a0, float a1, float a2, float a3, int a4, int a5, int a6, int a7, int a8) { slot r[4]; call_n(r, F_CREATE_OBJECT, 9, (slot[16]){arg_u(a0), arg_f(a1), arg_f(a2), arg_f(a3), arg_i(a4), arg_i(a5), arg_i(a6), arg_i(a7), arg_i(a8)}); return (int32_t)r->i; }
 NATIVE int CREATE_PED(uint32_t a0, float a1, float a2, float a3, float a4, int a5, int a6, int a7, int a8) { slot r[4]; call_n(r, F_CREATE_PED, 9, (slot[16]){arg_u(a0), arg_f(a1), arg_f(a2), arg_f(a3), arg_f(a4), arg_i(a5), arg_i(a6), arg_i(a7), arg_i(a8)}); return (int32_t)r->i; }
 NATIVE int CREATE_VEHICLE(uint32_t a0, float a1, float a2, float a3, float a4, int a5, int a6, int a7, int a8) { slot r[4]; call_n(r, F_CREATE_VEHICLE, 9, (slot[16]){arg_u(a0), arg_f(a1), arg_f(a2), arg_f(a3), arg_f(a4), arg_i(a5), arg_i(a6), arg_i(a7), arg_i(a8)}); return (int32_t)r->i; }
+NATIVE int DATABINDING_IS_ENTRY_VALID(uint32_t a0) { slot r[4]; call_n(r, F_DATABINDING_IS_ENTRY_VALID, 1, (slot[16]){arg_u(a0)}); return (int32_t)r->i; }
 NATIVE void DELETE_ALL_TRAINS(void) { slot r[4]; call_n(r, F_DELETE_ALL_TRAINS, 0, (slot[16]){{0}}); }
 NATIVE void DELETE_ENTITY(const void *a0) { slot r[4]; call_n(r, F_DELETE_ENTITY, 1, (slot[16]){arg_p(a0)}); }
 NATIVE void DESTROY_CAM(int a0, int a1) { slot r[4]; call_n(r, F_DESTROY_CAM, 2, (slot[16]){arg_i(a0), arg_i(a1)}); }
@@ -43,6 +45,7 @@ NATIVE void DISABLE_ON_FOOT_FIRST_PERSON_VIEW_THIS_UPDATE(void) { slot r[4]; cal
 NATIVE void DISABLE_PLAYER_FIRING(int a0, int a1) { slot r[4]; call_n(r, F_DISABLE_PLAYER_FIRING, 2, (slot[16]){arg_i(a0), arg_i(a1)}); }
 NATIVE void DISPLAY_HUD(int a0) { slot r[4]; call_n(r, F_DISPLAY_HUD, 1, (slot[16]){arg_i(a0)}); }
 NATIVE void DISPLAY_RADAR(int a0) { slot r[4]; call_n(r, F_DISPLAY_RADAR, 1, (slot[16]){arg_i(a0)}); }
+NATIVE int DOES_ANIM_DICT_EXIST(const char *a0) { slot r[4]; call_n(r, F_DOES_ANIM_DICT_EXIST, 1, (slot[16]){arg_p(a0)}); return (int32_t)r->i; }
 NATIVE int DOES_CAM_EXIST(int a0) { slot r[4]; call_n(r, F_DOES_CAM_EXIST, 1, (slot[16]){arg_i(a0)}); return (int32_t)r->i; }
 NATIVE int DOES_ENTITY_EXIST(int a0) { slot r[4]; call_n(r, F_DOES_ENTITY_EXIST, 1, (slot[16]){arg_i(a0)}); return (int32_t)r->i; }
 NATIVE void DOOR_SYSTEM_SET_DOOR_STATE(uint32_t a0, int a1) { slot r[4]; call_n(r, F_DOOR_SYSTEM_SET_DOOR_STATE, 2, (slot[16]){arg_u(a0), arg_i(a1)}); }
@@ -73,6 +76,7 @@ NATIVE vec3 GET_ENTITY_SPEED_VECTOR(int a0, int a1) { slot r[4]; call_n(r, F_GET
 NATIVE int GET_FRAME_COUNT(void) { slot r[4]; call_n(r, F_GET_FRAME_COUNT, 0, (slot[16]){{0}}); return (int32_t)r->i; }
 NATIVE vec3 GET_GAMEPLAY_CAM_COORD(void) { slot r[4]; call_n(r, F_GET_GAMEPLAY_CAM_COORD, 0, (slot[16]){{0}}); return (vec3){r[0].f, r[1].f, r[2].f}; }
 NATIVE vec3 GET_GAMEPLAY_CAM_ROT(int a0) { slot r[4]; call_n(r, F_GET_GAMEPLAY_CAM_ROT, 1, (slot[16]){arg_i(a0)}); return (vec3){r[0].f, r[1].f, r[2].f}; }
+NATIVE int GET_GAME_TIMER(void) { slot r[4]; call_n(r, F_GET_GAME_TIMER, 0, (slot[16]){{0}}); return (int32_t)r->i; }
 NATIVE int GET_GROUND_Z_FOR_3D_COORD(float a0, float a1, float a2, const void *a3, int a4) { slot r[4]; call_n(r, F_GET_GROUND_Z_FOR_3D_COORD, 5, (slot[16]){arg_f(a0), arg_f(a1), arg_f(a2), arg_p(a3), arg_i(a4)}); return (int32_t)r->i; }
 NATIVE int GET_INDEXED_ITEM_IN_ITEMSET(int a0, int a1) { slot r[4]; call_n(r, F_GET_INDEXED_ITEM_IN_ITEMSET, 2, (slot[16]){arg_i(a0), arg_i(a1)}); return (int32_t)r->i; }
 NATIVE int GET_IS_LOADING_SCREEN_ACTIVE(void) { slot r[4]; call_n(r, F_GET_IS_LOADING_SCREEN_ACTIVE, 0, (slot[16]){{0}}); return (int32_t)r->i; }
@@ -97,6 +101,7 @@ NATIVE int GET_VEHICLE_PED_IS_IN(int a0, int a1) { slot r[4]; call_n(r, F_GET_VE
 NATIVE int GET_WANTED_SCORE(int a0) { slot r[4]; call_n(r, F_GET_WANTED_SCORE, 1, (slot[16]){arg_i(a0)}); return (int32_t)r->i; }
 NATIVE void GIVE_DELAYED_WEAPON_TO_PED(int a0, uint32_t a1, int a2, int a3, uint32_t a4) { slot r[4]; call_n(r, F_GIVE_DELAYED_WEAPON_TO_PED, 5, (slot[16]){arg_i(a0), arg_u(a1), arg_i(a2), arg_i(a3), arg_u(a4)}); }
 NATIVE uint32_t GIVE_WEAPON_TO_PED(int a0, uint32_t a1, int a2, int a3, int a4, int a5, int a6, float a7, float a8, uint32_t a9, int a10, float a11, int a12) { slot r[4]; call_n(r, F_GIVE_WEAPON_TO_PED, 13, (slot[16]){arg_i(a0), arg_u(a1), arg_i(a2), arg_i(a3), arg_i(a4), arg_i(a5), arg_i(a6), arg_f(a7), arg_f(a8), arg_u(a9), arg_i(a10), arg_f(a11), arg_i(a12)}); return (uint32_t)r->u; }
+NATIVE int HAS_ANIM_DICT_LOADED(const char *a0) { slot r[4]; call_n(r, F_HAS_ANIM_DICT_LOADED, 1, (slot[16]){arg_p(a0)}); return (int32_t)r->i; }
 NATIVE int HAS_ENTITY_CLEAR_LOS_TO_ENTITY(int a0, int a1, int a2) { slot r[4]; call_n(r, F_HAS_ENTITY_CLEAR_LOS_TO_ENTITY, 3, (slot[16]){arg_i(a0), arg_i(a1), arg_i(a2)}); return (int32_t)r->i; }
 NATIVE int HAS_MODEL_LOADED(uint32_t a0) { slot r[4]; call_n(r, F_HAS_MODEL_LOADED, 1, (slot[16]){arg_u(a0)}); return (int32_t)r->i; }
 NATIVE int HAS_NAMED_PTFX_ASSET_LOADED(uint32_t a0) { slot r[4]; call_n(r, F_HAS_NAMED_PTFX_ASSET_LOADED, 1, (slot[16]){arg_u(a0)}); return (int32_t)r->i; }
@@ -117,6 +122,7 @@ NATIVE int IS_PED_HUMAN(int a0) { slot r[4]; call_n(r, F_IS_PED_HUMAN, 1, (slot[
 NATIVE int IS_PED_IN_ANY_VEHICLE(int a0, int a1) { slot r[4]; call_n(r, F_IS_PED_IN_ANY_VEHICLE, 2, (slot[16]){arg_i(a0), arg_i(a1)}); return (int32_t)r->i; }
 NATIVE int IS_PED_IN_COMBAT(int a0, int a1) { slot r[4]; call_n(r, F_IS_PED_IN_COMBAT, 2, (slot[16]){arg_i(a0), arg_i(a1)}); return (int32_t)r->i; }
 NATIVE int IS_PED_JUMPING(int a0) { slot r[4]; call_n(r, F_IS_PED_JUMPING, 1, (slot[16]){arg_i(a0)}); return (int32_t)r->i; }
+NATIVE int IS_PED_MALE(int a0) { slot r[4]; call_n(r, F_IS_PED_MALE, 1, (slot[16]){arg_i(a0)}); return (int32_t)r->i; }
 NATIVE int IS_PED_ON_MOUNT(int a0) { slot r[4]; call_n(r, F_IS_PED_ON_MOUNT, 1, (slot[16]){arg_i(a0)}); return (int32_t)r->i; }
 NATIVE int IS_PED_RAGDOLL(int a0) { slot r[4]; call_n(r, F_IS_PED_RAGDOLL, 1, (slot[16]){arg_i(a0)}); return (int32_t)r->i; }
 NATIVE int IS_PED_READY_TO_RENDER(int a0) { slot r[4]; call_n(r, F_IS_PED_READY_TO_RENDER, 1, (slot[16]){arg_i(a0)}); return (int32_t)r->i; }
@@ -150,6 +156,7 @@ NATIVE void REMOVE_DECALS_IN_RANGE(float a0, float a1, float a2, float a3) { slo
 NATIVE void REMOVE_PED_FROM_GROUP(int a0) { slot r[4]; call_n(r, F_REMOVE_PED_FROM_GROUP, 1, (slot[16]){arg_i(a0)}); }
 NATIVE void REMOVE_TAG_FROM_META_PED(int a0, uint32_t a1, int a2) { slot r[4]; call_n(r, F_REMOVE_TAG_FROM_META_PED, 3, (slot[16]){arg_i(a0), arg_u(a1), arg_i(a2)}); }
 NATIVE void RENDER_SCRIPT_CAMS(int a0, int a1, int a2, int a3, int a4, int a5) { slot r[4]; call_n(r, F_RENDER_SCRIPT_CAMS, 6, (slot[16]){arg_i(a0), arg_i(a1), arg_i(a2), arg_i(a3), arg_i(a4), arg_i(a5)}); }
+NATIVE void REQUEST_ANIM_DICT(const char *a0) { slot r[4]; call_n(r, F_REQUEST_ANIM_DICT, 1, (slot[16]){arg_p(a0)}); }
 NATIVE void REQUEST_MODEL(uint32_t a0, int a1) { slot r[4]; call_n(r, F_REQUEST_MODEL, 2, (slot[16]){arg_u(a0), arg_i(a1)}); }
 NATIVE void REQUEST_NAMED_PTFX_ASSET(uint32_t a0) { slot r[4]; call_n(r, F_REQUEST_NAMED_PTFX_ASSET, 1, (slot[16]){arg_u(a0)}); }
 NATIVE void REQUEST_SCRIPT(const char *a0) { slot r[4]; call_n(r, F_REQUEST_SCRIPT, 1, (slot[16]){arg_p(a0)}); }
@@ -202,6 +209,7 @@ NATIVE void SET_PED_CONFIG_FLAG(int a0, int a1, int a2) { slot r[4]; call_n(r, F
 NATIVE void SET_PED_FIRING_PATTERN(int a0, uint32_t a1) { slot r[4]; call_n(r, F_SET_PED_FIRING_PATTERN, 2, (slot[16]){arg_i(a0), arg_u(a1)}); }
 NATIVE void SET_PED_INFINITE_AMMO(int a0, int a1, uint32_t a2) { slot r[4]; call_n(r, F_SET_PED_INFINITE_AMMO, 3, (slot[16]){arg_i(a0), arg_i(a1), arg_u(a2)}); }
 NATIVE void SET_PED_INTO_VEHICLE(int a0, int a1, int a2) { slot r[4]; call_n(r, F_SET_PED_INTO_VEHICLE, 3, (slot[16]){arg_i(a0), arg_i(a1), arg_i(a2)}); }
+NATIVE void SET_PED_IS_DRUNK(int a0, int a1) { slot r[4]; call_n(r, F_SET_PED_IS_DRUNK, 2, (slot[16]){arg_i(a0), arg_i(a1)}); }
 NATIVE void SET_PED_KEEP_TASK(int a0, int a1) { slot r[4]; call_n(r, F_SET_PED_KEEP_TASK, 2, (slot[16]){arg_i(a0), arg_i(a1)}); }
 NATIVE void SET_PED_MAX_MOVE_BLEND_RATIO(int a0, float a1) { slot r[4]; call_n(r, F_SET_PED_MAX_MOVE_BLEND_RATIO, 2, (slot[16]){arg_i(a0), arg_f(a1)}); }
 NATIVE void SET_PED_ONTO_MOUNT(int a0, int a1, int a2, int a3) { slot r[4]; call_n(r, F_SET_PED_ONTO_MOUNT, 4, (slot[16]){arg_i(a0), arg_i(a1), arg_i(a2), arg_i(a3)}); }
@@ -242,12 +250,14 @@ NATIVE void SET_WANTED_LEVEL_MULTIPLIER(float a0) { slot r[4]; call_n(r, F_SET_W
 NATIVE void SET_WANTED_SCORE(int a0, int a1) { slot r[4]; call_n(r, F_SET_WANTED_SCORE, 2, (slot[16]){arg_i(a0), arg_i(a1)}); }
 NATIVE void SET_WEATHER_TYPE(uint32_t a0, int a1, int a2, int a3, float a4, int a5) { slot r[4]; call_n(r, F_SET_WEATHER_TYPE, 6, (slot[16]){arg_u(a0), arg_i(a1), arg_i(a2), arg_i(a3), arg_f(a4), arg_i(a5)}); }
 NATIVE void SET_WIND_SPEED(float a0) { slot r[4]; call_n(r, F_SET_WIND_SPEED, 1, (slot[16]){arg_f(a0)}); }
+NATIVE void SHAKE_GAMEPLAY_CAM(const char *a0, float a1) { slot r[4]; call_n(r, F_SHAKE_GAMEPLAY_CAM, 2, (slot[16]){arg_p(a0), arg_f(a1)}); }
 NATIVE void SHOOT_SINGLE_BULLET_BETWEEN_COORDS(float a0, float a1, float a2, float a3, float a4, float a5, int a6, int a7, uint32_t a8, int a9, int a10, int a11, float a12, int a13) { slot r[4]; call_n(r, F_SHOOT_SINGLE_BULLET_BETWEEN_COORDS, 14, (slot[16]){arg_f(a0), arg_f(a1), arg_f(a2), arg_f(a3), arg_f(a4), arg_f(a5), arg_i(a6), arg_i(a7), arg_u(a8), arg_i(a9), arg_i(a10), arg_i(a11), arg_f(a12), arg_i(a13)}); }
 NATIVE void START_ENTITY_FIRE(int a0, float a1, int a2, int a3) { slot r[4]; call_n(r, F_START_ENTITY_FIRE, 4, (slot[16]){arg_i(a0), arg_f(a1), arg_i(a2), arg_i(a3)}); }
 NATIVE int START_NEW_SCRIPT(const char *a0, int a1) { slot r[4]; call_n(r, F_START_NEW_SCRIPT, 2, (slot[16]){arg_p(a0), arg_i(a1)}); return (int32_t)r->i; }
 NATIVE int START_PARTICLE_FX_NON_LOOPED_ON_ENTITY(const char *a0, int a1, float a2, float a3, float a4, float a5, float a6, float a7, float a8, int a9, int a10, int a11) { slot r[4]; call_n(r, F_START_PARTICLE_FX_NON_LOOPED_ON_ENTITY, 12, (slot[16]){arg_p(a0), arg_i(a1), arg_f(a2), arg_f(a3), arg_f(a4), arg_f(a5), arg_f(a6), arg_f(a7), arg_f(a8), arg_i(a9), arg_i(a10), arg_i(a11)}); return (int32_t)r->i; }
 NATIVE int STAT_ID_SET_INT(const void *a0, int a1, int a2) { slot r[4]; call_n(r, F_STAT_ID_SET_INT, 3, (slot[16]){arg_p(a0), arg_i(a1), arg_i(a2)}); return (int32_t)r->i; }
 NATIVE void STOP_CURRENT_PLAYING_AMBIENT_SPEECH(int a0, int a1) { slot r[4]; call_n(r, F_STOP_CURRENT_PLAYING_AMBIENT_SPEECH, 2, (slot[16]){arg_i(a0), arg_i(a1)}); }
+NATIVE void STOP_GAMEPLAY_CAM_SHAKING(int a0) { slot r[4]; call_n(r, F_STOP_GAMEPLAY_CAM_SHAKING, 1, (slot[16]){arg_i(a0)}); }
 NATIVE void SUPPRESS_SHOCKING_EVENTS_NEXT_FRAME(void) { slot r[4]; call_n(r, F_SUPPRESS_SHOCKING_EVENTS_NEXT_FRAME, 0, (slot[16]){{0}}); }
 NATIVE void TASK_COMBAT_PED(int a0, int a1, int a2, int a3) { slot r[4]; call_n(r, F_TASK_COMBAT_PED, 4, (slot[16]){arg_i(a0), arg_i(a1), arg_i(a2), arg_i(a3)}); }
 NATIVE void TASK_COWER(int a0, int a1, int a2, const char *a3) { slot r[4]; call_n(r, F_TASK_COWER, 4, (slot[16]){arg_i(a0), arg_i(a1), arg_i(a2), arg_p(a3)}); }
@@ -267,15 +277,21 @@ NATIVE void UPDATE_LIGHTS_ON_ENTITY(int a0) { slot r[4]; call_n(r, F_UPDATE_LIGH
 NATIVE void USE_PARTICLE_FX_ASSET(const char *a0) { slot r[4]; call_n(r, F_USE_PARTICLE_FX_ASSET, 1, (slot[16]){arg_p(a0)}); }
 NATIVE const char *VAR_STRING(int a0, int a1) { slot r[4]; call_n(r, F_VAR_STRING, 2, (slot[16]){arg_i(a0), arg_i(a1)}); return r->p; }
 NATIVE void _ADD_AMMO_TO_PED_BY_TYPE(int a0, uint32_t a1, int a2, uint32_t a3) { slot r[4]; call_n(r, F__ADD_AMMO_TO_PED_BY_TYPE, 4, (slot[16]){arg_i(a0), arg_u(a1), arg_i(a2), arg_u(a3)}); }
+NATIVE void _ANIMPOSTFX_SET_STRENGTH(const char *a0, float a1) { slot r[4]; call_n(r, F__ANIMPOSTFX_SET_STRENGTH, 2, (slot[16]){arg_p(a0), arg_f(a1)}); }
 NATIVE void _APPLY_SHOP_ITEM_TO_PED(int a0, uint32_t a1, int a2, int a3, int a4) { slot r[4]; call_n(r, F__APPLY_SHOP_ITEM_TO_PED, 5, (slot[16]){arg_i(a0), arg_u(a1), arg_i(a2), arg_i(a3), arg_i(a4)}); }
 NATIVE void _BG_DISPLAY_TEXT(const char *a0, float a1, float a2) { slot r[4]; call_n(r, F__BG_DISPLAY_TEXT, 3, (slot[16]){arg_p(a0), arg_f(a1), arg_f(a2)}); }
 NATIVE void _CLEAR_ACTIVE_ANIMAL_OWNER(int a0, int a1) { slot r[4]; call_n(r, F__CLEAR_ACTIVE_ANIMAL_OWNER, 2, (slot[16]){arg_i(a0), arg_i(a1)}); }
 NATIVE void _CLEAR_PED_DESIRED_LOCO_MOTION_TYPE(int a0) { slot r[4]; call_n(r, F__CLEAR_PED_DESIRED_LOCO_MOTION_TYPE, 1, (slot[16]){arg_i(a0)}); }
 NATIVE int _CREATE_MISSION_TRAIN(uint32_t a0, float a1, float a2, float a3, int a4, int a5, int a6, int a7) { slot r[4]; call_n(r, F__CREATE_MISSION_TRAIN, 8, (slot[16]){arg_u(a0), arg_f(a1), arg_f(a2), arg_f(a3), arg_i(a4), arg_i(a5), arg_i(a6), arg_i(a7)}); return (int32_t)r->i; }
+NATIVE int _DATABINDING_GET_DATA_CONTAINER_FROM_PATH(const char *a0) { slot r[4]; call_n(r, F__DATABINDING_GET_DATA_CONTAINER_FROM_PATH, 1, (slot[16]){arg_p(a0)}); return (int32_t)r->i; }
+NATIVE void _DATABINDING_WRITE_DATA_BOOL(int a0, int a1) { slot r[4]; call_n(r, F__DATABINDING_WRITE_DATA_BOOL, 2, (slot[16]){arg_i(a0), arg_i(a1)}); }
+NATIVE void _DATABINDING_WRITE_DATA_INT(int a0, int a1) { slot r[4]; call_n(r, F__DATABINDING_WRITE_DATA_INT, 2, (slot[16]){arg_i(a0), arg_i(a1)}); }
+NATIVE void _DATABINDING_WRITE_DATA_STRING(int a0, const char *a1) { slot r[4]; call_n(r, F__DATABINDING_WRITE_DATA_STRING, 2, (slot[16]){arg_i(a0), arg_p(a1)}); }
 NATIVE void _DISABLE_FAR_ARTIFICIAL_LIGHTS(int a0) { slot r[4]; call_n(r, F__DISABLE_FAR_ARTIFICIAL_LIGHTS, 1, (slot[16]){arg_i(a0)}); }
 NATIVE void _DISABLE_GUARD_ZONE(const char *a0) { slot r[4]; call_n(r, F__DISABLE_GUARD_ZONE, 1, (slot[16]){arg_p(a0)}); }
 NATIVE void _DRAW_MARKER(uint32_t a0, float a1, float a2, float a3, float a4, float a5, float a6, float a7, float a8, float a9, float a10, float a11, float a12, int a13, int a14, int a15, int a16, int a17, int a18, int a19, int a20, const char *a21, const char *a22, int a23) { slot r[4]; call_n(r, F__DRAW_MARKER, 24, (slot[26]){arg_u(a0), arg_f(a1), arg_f(a2), arg_f(a3), arg_f(a4), arg_f(a5), arg_f(a6), arg_f(a7), arg_f(a8), arg_f(a9), arg_f(a10), arg_f(a11), arg_f(a12), arg_i(a13), arg_i(a14), arg_i(a15), arg_i(a16), arg_i(a17), arg_i(a18), arg_i(a19), arg_i(a20), arg_p(a21), arg_p(a22), arg_i(a23)}); }
 NATIVE void _ENABLE_ATTRIBUTE_CORE_OVERPOWER(int a0, int a1, float a2, int a3) { slot r[4]; call_n(r, F__ENABLE_ATTRIBUTE_CORE_OVERPOWER, 4, (slot[16]){arg_i(a0), arg_i(a1), arg_f(a2), arg_i(a3)}); }
+NATIVE void _ENABLE_HUD_CONTEXT(uint32_t a0) { slot r[4]; call_n(r, F__ENABLE_HUD_CONTEXT, 1, (slot[16]){arg_u(a0)}); }
 NATIVE void _EQUIP_META_PED_OUTFIT(int a0, uint32_t a1) { slot r[4]; call_n(r, F__EQUIP_META_PED_OUTFIT, 2, (slot[16]){arg_i(a0), arg_u(a1)}); }
 NATIVE void _EQUIP_META_PED_OUTFIT_PRESET(int a0, int a1, int a2) { slot r[4]; call_n(r, F__EQUIP_META_PED_OUTFIT_PRESET, 3, (slot[16]){arg_i(a0), arg_i(a1), arg_i(a2)}); }
 NATIVE void _FORCE_LAW_ON_LOCAL_PLAYER_IMMEDIATELY(void) { slot r[4]; call_n(r, F__FORCE_LAW_ON_LOCAL_PLAYER_IMMEDIATELY, 0, (slot[16]){{0}}); }

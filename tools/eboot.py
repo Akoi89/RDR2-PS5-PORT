@@ -80,6 +80,14 @@ class Eboot:
                 continue
             if found.setdefault(key, handler) != handler:
                 twice.append(key)
+        # Of two functions whose hashes are neighbours the first is kept in another register:
+        # movabs r13, hash ... lea rcx or rdx, handler; inc ebx; mov [r14 + rax * 8 + 0x48], r13
+        kept = [(m.start(), m.group(1)) for m in re.finditer(rb"\x49\xbd(.{8})", code, re.S)]
+        for m in re.finditer(rb"\x48\x8d[\x0d\x15](.{4})\xff\xc3\x4d\x89\x6c\xc6\x48", code, re.S):
+            before = [key for at, key in kept if m.start() - 0x1000 < at < m.start()]
+            handler = start + m.start() + 7 + struct.unpack("<i", m.group(1))[0]
+            if before and start <= handler < start + len(code):
+                found.setdefault(struct.unpack("<Q", before[-1])[0], handler)
         return found, twice
 
     def imports(self) -> dict[int, str]:

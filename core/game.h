@@ -103,7 +103,7 @@ static int around(int kind, float radius, int *out, int room)
 
 /* ---- work that waits: one thing at a time ---- */
 
-enum { WAIT_NOTHING, WAIT_MODEL, WAIT_TRAIN, WAIT_SPARKS, WAIT_SCRIPT, WAIT_DRESSED };
+enum { WAIT_NOTHING, WAIT_MODEL, WAIT_TRAIN, WAIT_SPARKS, WAIT_SCRIPT, WAIT_FACES, WAIT_DRESSED };
 static struct {
     int what, arg;
     uint32_t hash;
@@ -122,6 +122,7 @@ static int wait_ready(void)
                 return 0;
         return 1;
     case WAIT_SPARKS: return HAS_NAMED_PTFX_ASSET_LOADED(g_wait.hash);
+    case WAIT_FACES: return HAS_ANIM_DICT_LOADED(g_wait.name);
     case WAIT_DRESSED: return IS_PED_READY_TO_RENDER((int)g_wait.hash);
     default: return HAS_SCRIPT_LOADED(g_wait.name);
     }
@@ -174,6 +175,8 @@ static void wait_for(int what, uint32_t hash, const char *name, void (*then)(int
             REQUEST_MODEL(_GET_TRAIN_MODEL_FROM_TRAIN_CONFIG_BY_CAR_INDEX(hash, i), 0);
     else if (what == WAIT_SPARKS)
         request_effect(hash);
+    else if (what == WAIT_FACES)
+        REQUEST_ANIM_DICT(name);
     else
         REQUEST_SCRIPT(name);
 }

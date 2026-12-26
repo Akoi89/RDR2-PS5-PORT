@@ -96,6 +96,19 @@ static void tick_run(void)
     if (!g_game.riding && !g_game.driving && g_game.held & PAD_CROSS && !IS_ENTITY_IN_AIR(g_game.ped, 0) && !g_fly)
         push(g_game.ped, (vec3){0, PUSH[g_run], 0}, 1);
 }
+/* Nobody survives landing from up there: after a high jump, and when flying ends in the air, nothing hurts until
+ * a second after the feet are down. Once a frame. */
+static int unhurt_wanted(void);
+static uint64_t g_soft_until;
+static void land_softly(int on)
+{
+    static int soft;
+    if (on && (g_jump > 1 || g_game.now < g_soft_until) && IS_ENTITY_IN_AIR(g_game.ped, 0))
+        g_soft_until = g_game.now + 1000000;
+    const int now = on && g_game.now < g_soft_until;
+    if (now != soft)
+        soft = now, set_unhurt(on && (now || unhurt_wanted()));
+}
 static void tick_jump(void)
 {
     if (g_jump && !IS_INTERIOR_SCENE())
@@ -120,6 +133,8 @@ static void set_fly(int on)
 {
     if (g_flier && DOES_ENTITY_EXIST(g_flier) && (!on || g_flier != mover()))
         FREEZE_ENTITY_POSITION(g_flier, 0), SET_ENTITY_COLLISION(g_flier, 1, 1);
+    if (!on && g_flier)
+        g_soft_until = g_game.now + 1000000;
     g_flier = on ? mover() : 0;
     if (g_flier)
         SET_ENTITY_COLLISION(g_flier, 0, 1), FREEZE_ENTITY_POSITION(g_flier, 1);
@@ -205,7 +220,26 @@ static void set_seen(int on)
     SET_ENTITY_ALPHA(g_game.ped, ALPHA[on], 0);
 }
 static int g_drunk;
-static void set_drunk(int on) { _SET_PED_DRUNKNESS(g_game.ped, on != 0, (float)on / 100); }
+/* As the game's own script does it for a real drinker: these two every frame, the voice, the camera and the
+ * blur for as long as it lasts. */
+static void tick_drunk(void)
+{
+    const float much = (float)g_drunk / 100;
+    _SET_PED_MOTIVATION(g_game.ped, 10, much, 0), _SET_PED_DRUNKNESS(g_game.ped, 1, much);
+}
+static void set_drunk(int on)
+{
+    const int who = g_game.ped;
+    SET_PED_IS_DRUNK(who, on != 0);
+    if (on) {
+        _SET_PED_DESIRED_LOCO_FOR_MODEL(who, "DEFAULT"), _SET_PED_DESIRED_LOCO_MOTION_TYPE(who, on < 35 ? "slightly drunk" : on < 70 ? "moderate_drunk" : "very_drunk");
+        SHAKE_GAMEPLAY_CAM("DRUNK_SHAKE", (float)on / 100);
+        ANIMPOSTFX_PLAY("PlayerDrunk01"), _ANIMPOSTFX_SET_STRENGTH("PlayerDrunk01", (float)on / 100);
+    } else {
+        _SET_PED_MOTIVATION(who, 10, 0, 0), _SET_PED_DRUNKNESS(who, 0, 0);
+        _CLEAR_PED_DESIRED_LOCO_MOTION_TYPE(who), STOP_GAMEPLAY_CAM_SHAKING(1), ANIMPOSTFX_STOP("PlayerDrunk01");
+    }
+}
 
 /* ---- weapons ---- */
 
@@ -799,7 +833,41 @@ static int honor_most(void)
     const int *wide = story_number(HONOR_WIDE);
     return wide && *wide >> 6 & 1 ? 320 : 240;
 }
-static void honor_set(int to)
+/* The bar on the screen and the picture in the pause menu have a level of their own, 1 (worst) to 16, which the
+ * game writes when an event takes the honor to another level. The same writes here, or they'd stay as they are.
+ * The game keeps their handles next to each other in its memory; asking for the first one by name shows
+ * whether that is still the place. How often you reached the highest level isn't touched, a trophy hangs on it. */
+enum { ICONS = 1954819, BAR_UNTIL = ICONS + 1, BAR_SHOWN, BAR_LEVEL = ICONS + 4, PAUSE_ROW = ICONS + 8 };
+static int honor_level(int honor)
+{
+    const int far = (honor < 0 ? -honor : honor) / 40, level = far < 1 ? 1 : far > 8 ? 8 : far;
+    return honor < 0 ? 9 - level : 8 + level;
+}
+static void honor_bar(int honor, int show)
+{
+    int *icons = story_number(ICONS), *last = story_number(PAUSE_ROW + 35);
+    if (!icons || !last || !*icons || *icons != _DATABINDING_GET_DATA_CONTAINER_FROM_PATH("RPGStatusIcons"))
+        return;
+    const int level = honor_level(honor);
+#define HANDLE(at) (*story_number(at))
+    if (DATABINDING_IS_ENTRY_VALID((uint32_t)HANDLE(BAR_LEVEL)))
+        _DATABINDING_WRITE_DATA_INT(HANDLE(BAR_LEVEL), level);
+    const int off = HANDLE(PAUSE_ROW + 19), name = HANDLE(PAUSE_ROW + 23), file = HANDLE(PAUSE_ROW + 27), on = HANDLE(PAUSE_ROW + 35);
+    if (DATABINDING_IS_ENTRY_VALID((uint32_t)off) && DATABINDING_IS_ENTRY_VALID((uint32_t)name) &&
+        DATABINDING_IS_ENTRY_VALID((uint32_t)file) && DATABINDING_IS_ENTRY_VALID((uint32_t)on)) {
+        char picture_name[16];
+        char *end = put(picture_name, picture_name + sizeof(picture_name), level > 8 ? "HONOR_GOOD_" : "HONOR_BAD_");
+        put_int(end, picture_name + sizeof(picture_name), level > 8 ? level - 8 : 9 - level);
+        _DATABINDING_WRITE_DATA_BOOL(off, 0), _DATABINDING_WRITE_DATA_BOOL(on, 1);
+        _DATABINDING_WRITE_DATA_STRING(name, picture_name), _DATABINDING_WRITE_DATA_STRING(file, "pausemenu_player");
+    }
+    if (show) { /* the game takes the bar away again itself */
+        HANDLE(BAR_UNTIL) = GET_GAME_TIMER() + 4000, HANDLE(BAR_SHOWN) = 1;
+        _ENABLE_HUD_CONTEXT(0x074132ef /* HUD_CTX_HONOR_SHOW */);
+    }
+#undef HANDLE
+}
+static void honor_write(int to, int show)
 {
     int *honor = story_number(HONOR);
     const uint64_t stat[2] = {0x89587b4e /* HONOR_CURRENT */, 0};
@@ -808,7 +876,9 @@ static void honor_set(int to)
         return;
     }
     *honor = to, STAT_ID_SET_INT(stat, to, 1);
+    honor_bar(to, show);
 }
+static void honor_set(int to) { honor_write(to, 1); }
 static int g_honor_kept;
 static void set_honor_lock(int on)
 {
@@ -820,7 +890,7 @@ static void tick_honor_lock(void)
 {
     const int *honor = story_number(HONOR);
     if (honor && *honor != g_honor_kept)
-        honor_set(g_honor_kept);
+        honor_write(g_honor_kept, 0);
 }
 
 /* ---- all of them ---- */
@@ -859,7 +929,7 @@ static void tick_nothing(void) {}
     X(cock, "Cocks by itself", "Every pull of R2 fires", _SET_FORCE_CURRENT_WEAPON_INTO_COCKED_STATE, OF_PED, 0, tick_cock) \
     X(rapid, "Rapid fire", "Hold L2 and R2", SHOOT_SINGLE_BULLET_BETWEEN_COORDS, OF_PED, 0, tick_rapid) \
     X(heads, "Every shot hits the head", 0, GET_PED_BONE_COORDS, OF_PED, 0, tick_heads) \
-    X(dual, "Two guns at once", "No off-hand holster needed", _SET_ALLOW_DUAL_WIELD, OF_PED, set_dual, 0) \
+    X(dual, "Two guns at once", "Carry two and pick both in the weapon wheel. No second holster needed", _SET_ALLOW_DUAL_WIELD, OF_PED, set_dual, 0) \
     X(wear, "Weapons stay clean", "They don't wear down", _SET_WEAPON_DEGRADATION_MODIFIER, OF_PED, set_wear, 0) \
     X(seek, "Shots find who fights you", "Aim anywhere: the nearest one is hit", IS_PED_IN_COMBAT, OF_PED, 0, tick_seek) \
     X(trigger, "Fires by itself", "As soon as someone is under the crosshair", GET_ENTITY_PLAYER_IS_FREE_AIMING_AT, OF_PED, 0, tick_trigger) \
@@ -921,7 +991,7 @@ static void tick_nothing(void) {}
     X(g_size, _SET_PED_SCALE, OF_PED, set_size, 0) \
     X(g_horse_size, _SET_PED_SCALE, OF_HORSE, set_h_size, 0) \
     X(g_seen, SET_ENTITY_ALPHA, OF_PED, set_seen, 0) \
-    X(g_drunk, _SET_PED_DRUNKNESS, OF_PED, set_drunk, 0) \
+    X(g_drunk, _SET_PED_DRUNKNESS, OF_PED, set_drunk, tick_drunk) \
     X(g_damage, SET_PLAYER_WEAPON_DAMAGE_MODIFIER, OF_PED, set_damage, 0) \
     X(g_punch, SET_PLAYER_MELEE_WEAPON_DAMAGE_MODIFIER, OF_PED, set_punch, 0) \
     X(g_aim_help, SET_PLAYER_TARGETING_MODE, OF_PED, set_aim_help, 0) \
@@ -943,6 +1013,7 @@ enum {
     SW_COUNT
 };
 static int g_on[SW_COUNT]; /* what the menu says */
+static int unhurt_wanted(void) { return g_on[SW_unhurt]; }
 
 typedef struct {
     int *value, fn, of;
@@ -990,6 +1061,8 @@ static void cheats_step(int on)
         if (want && e->tick)
             e->tick();
     }
+    if (g_game.ped && has(F_SET_PLAYER_INVINCIBLE) && has(F_IS_ENTITY_IN_AIR))
+        land_softly(on);
 }
 
 #endif
