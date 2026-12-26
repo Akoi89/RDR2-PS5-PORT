@@ -2,8 +2,9 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-Support_this_project-8466FF?style=for-the-badge&logo=buymeacoffee&logoColor=white)](https://buymeacoffee.com/theghostonline) [![Ko-fi](https://img.shields.io/badge/Ko--fi-8466FF?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/theghostonline) [![Discord](https://img.shields.io/badge/Discord-%23rdr2--ps5--port-8466FF?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/CPMG3FQkbe)
 
-An unofficial PS5 upgrade for your own PS4 copy of Red Dead Redemption 2, on a jailbroken PS5. 60 fps,
-better graphics, DualSense triggers and a story mode menu, all from one app on your home screen.
+A free, unofficial mod for Red Dead Redemption 2 on PS4, played on a jailbroken PS5. 60 fps, better graphics,
+DualSense triggers and a story mode menu, all from one app on your home screen. You need your own copy of the
+game.
 
 ![RDR2 Launcher](docs/launcher.jpg)
 
@@ -26,7 +27,7 @@ everything back.
 - The game's hints show a DualSense's Options button and touchpad, and its texts call it a DualSense
 
 **Home screen**
-- RDR2 Launcher, dressed in the artwork of your own copy
+- RDR2 Launcher. On your console it shows the artwork from your own copy instead of the sunset above
 - A PS5 tile for the game that starts it with everything on
 
 **Story mode menu**
@@ -165,7 +166,7 @@ RDR2_EBOOT=eboot.bin test/run_all.sh
 
 ## Support
 
-If this is how you wanted to play RDR2 on PS5, you can buy me a coffee.
+Everything here is free. If this is how you wanted to play RDR2 on PS5, you can buy me a coffee.
 
 <a href="https://buymeacoffee.com/theghostonline"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-violet.png" alt="Buy Me a Coffee" height="50"></a> <a href="https://ko-fi.com/theghostonline"><img src="https://theghostonline.dev/assets/img/kofi-button.png" alt="Support on Ko-fi" height="50"></a>
 
@@ -180,7 +181,7 @@ Every release gets posted on Discord, and it's the quickest place to get help: [
 - **[Evasion3356](https://github.com/Evasion3356/Rampagio)**: Rampagio, which the menu is based on
 - **[Halen84](https://github.com/Halen84/RDR2-Native-Menu-Base)**: drawing a menu the way the game does
 - **[OldKrab](https://github.com/OldKrab/rdr2-dualsense)**: how each weapon's trigger feels
-- **[elripalda](https://github.com/elripalda/gta4-ps5)**: the launcher's layout, from their GTA IV port
+- **[elripalda](https://github.com/elripalda/gta4-ps5)**: the launcher's layout
 - **[BlackBear](https://github.com/BlackBearRevived/ps5-native-app-boilerplate)** and
   **[John Törnblom](https://github.com/ps5-payload-dev/sdk)**: the tools that make PS5 apps and payloads
 - **[jamesst20](https://github.com/jamesst20/OpenLeonidaMenu)**: how a menu gets into a running game
@@ -194,7 +195,7 @@ Licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 GPL-3.0, see [LICENSE](LICENSE).
 
-## Disclaimer
+## Legal notice
 
-You need your own copy of the game. No game files are included. Not affiliated with or endorsed by Rockstar
-Games, Take-Two or Sony.
+This is a free fan project. You need your own copy of the game, and no game files are included. It isn't made or
+endorsed by Rockstar Games, Take-Two or Sony. A bit more is in [NOTICE.md](NOTICE.md).

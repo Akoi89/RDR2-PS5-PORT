@@ -314,11 +314,11 @@ void Launcher::log() {
 void Launcher::about() {
   float y = kTop;
   y += wrapped(f_.regular, 32, kLeftEdge, y, 780, kPaper,
-               "An unofficial upgrade for your own copy of Red Dead Redemption 2 on PS4. It changes the running game in "
-               "memory and never touches its files. For story mode only.") + 30;
+               "A free, unofficial fan mod for Red Dead Redemption 2 on PS4. It changes the game in memory while it runs "
+               "and never touches its files. For story mode only.") + 30;
   y += wrapped(f_.regular, 32, kLeftEdge, y, 780, kDim,
-               "Not made or approved by Rockstar Games or Sony. No game files are included. Free software under the GPL, "
-               "version 3.");
+               "You need your own copy of the game, and no game files are included. Not made or endorsed by Rockstar "
+               "Games, Take-Two or Sony. Free software under the GPL, version 3.");
   static const char* const kCredits[][2] = {
       {"60 fps and resolution", "armanate, KurohaXR, Jao"}, {"Graphics settings", "fresnohernandez99"},
       {"In-game menu", "Evasion3356, Halen84, femga"},

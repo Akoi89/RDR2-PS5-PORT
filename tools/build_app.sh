@@ -71,6 +71,7 @@ cp "$o/libc.prx" "$app/sce_module/"
 cp sce_sys/param.json "$app/sce_sys/"
 cp fonts/* "$payload" "$app/assets/"
 cp ../LICENSE "$app/assets/LICENSE.txt"
+cp ../NOTICE.md "$app/assets/NOTICE.txt"
 cp ../THIRD_PARTY_NOTICES.md "$app/assets/THIRD_PARTY_NOTICES.txt"
 mkdir "$app/assets/game"
 cp game/* "$app/assets/game/" # for the game's own tile, which the payload makes (src/tile.h)
