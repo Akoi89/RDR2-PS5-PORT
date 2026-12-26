@@ -16,6 +16,7 @@ RDR2 PS5 PORT is Copyright (C) 2026 theghostonline, GPL-3.0. These parts are oth
 | [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) by John Törnblom | GPL-3.0-or-later | the payload's and launcher's build |
 | [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut | MIT | the launcher |
 | [stb_image](https://github.com/nothings/stb) by Sean Barrett | public domain | `src/stb_image.h` |
+| [SQLite](https://www.sqlite.org) | public domain | the payload, for `src/shelf.h` |
 | [Oswald](https://github.com/googlefonts/OswaldFont) | OFL-1.1, `launcher/fonts/OFL-Oswald.txt` | the launcher |
 | [TeX Gyre Heros](https://www.gust.org.pl/projects/e-foundry/tex-gyre) | GUST Font License, `launcher/fonts/GFL-TeXGyreHeros.txt` | the launcher |
 

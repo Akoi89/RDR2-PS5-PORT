@@ -124,17 +124,8 @@ class Screen {
 class Pad {
  public:
   uint32_t pressed(double now) {
-    if (pad_ < 0) {
-      int user = -1;
-      sceUserServiceInitialize(nullptr), scePadInit();
-      if (sceUserServiceGetInitialUser(&user) == 0) pad_ = scePadOpen(user, 0, 0, nullptr);
-      if (pad_ < 0) return 0;
-    }
-    struct {
-      uint32_t buttons;
-      uint8_t lx, ly, rest[250];
-    } d = {};
-    if (scePadReadState(pad_, &d) != 0 || d.buttons >> 31) return 0;  // the top bit: the PS menu has it
+    State d;
+    if (!read(d)) return 0;
     static constexpr uint32_t kMap[][2] = {{0x10, port::kUp},      {0x40, port::kDown},     {0x80, port::kLeft},
                                            {0x20, port::kRight},   {0x4000, port::kCross},  {0x2000, port::kCircle},
                                            {0x1000, port::kTriangle}, {0x400, port::kL1},   {0x800, port::kR1},
@@ -149,8 +140,29 @@ class Pad {
     last_ = held, first_ = false;
     return press;
   }
+  enum Look { kNothing, kTriangle, kKept };  // kept: the console has the controller
+  Look look() {
+    State d;
+    if (!get(d)) return kNothing;
+    return d.buttons >> 31 ? kKept : d.buttons & 0x1000 ? kTriangle : kNothing;
+  }
 
  private:
+  struct State {
+    uint32_t buttons;
+    uint8_t lx, ly, rest[250];
+  };
+  bool get(State& d) {
+    if (pad_ < 0) {
+      int user = -1;
+      sceUserServiceInitialize(nullptr), scePadInit();
+      if (sceUserServiceGetInitialUser(&user) == 0) pad_ = scePadOpen(user, 0, 0, nullptr);
+      if (pad_ < 0) return false;
+    }
+    d = {};
+    return scePadReadState(pad_, &d) == 0;
+  }
+  bool read(State& d) { return get(d) && !(d.buttons >> 31); }  // the top bit: the PS menu has it
   int pad_ = -1;
   uint32_t last_ = 0;
   bool first_ = true;
@@ -177,13 +189,29 @@ double seconds() {
   clock_gettime(CLOCK_MONOTONIC, &t);
   return double(t.tv_sec) + double(t.tv_nsec) * 1e-9;
 }
+
+// The game's own tile opens the launcher's pages when Triangle is held. The console keeps a button that was
+// down before the app started to itself until it is let go, without a word about which one it is: still so
+// after a second, someone is holding it. Pressed later it can be read, for 0.4 s from when nothing is down.
+bool wants_pages(Pad& pad) {
+  double up = 0;
+  for (const double from = seconds();; sceKernelUsleep(10000)) {
+    const double now = seconds();
+    const Pad::Look look = pad.look();
+    if (look == Pad::kTriangle || (look == Pad::kKept && now - from > 1)) return true;
+    if (look == Pad::kKept) up = 0;
+    else if (!up) up = now;
+    else if (now - up > 0.4) return false;
+  }
+}
 }  // namespace
 
 int main() {
   signal(SIGPIPE, SIG_IGN);
-  if (!read_file(APP_FOLDER "/assets/start").empty()) start();
-  static Screen screen;
   static Pad pad;
+  const bool game_tile = !read_file(APP_FOLDER "/assets/start").empty();
+  if (game_tile && !wants_pages(pad)) start();
+  static Screen screen;
   ImGui::SetAllocatorFunctions([](size_t n, void*) { return port::take(n); }, [](void* p, void*) { port::give(p); });
   ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
@@ -242,7 +270,7 @@ int main() {
     screen.show(raster.pixels());
     if (ui.leaving()) {
       std::vector<unsigned char> elf = payload;
-      if (port::fill(elf, 0, true, kTitle, ui.settings()) && port::send_payload(elf)) {
+      if (port::fill(elf, 0, true, game_tile ? kGameTile : kTitle, ui.settings()) && port::send_payload(elf)) {
         sceSystemServiceLoadExec("exit", nullptr);
         for (;;) sceKernelUsleep(1000000);
       }

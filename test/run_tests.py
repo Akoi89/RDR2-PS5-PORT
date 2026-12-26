@@ -174,7 +174,7 @@ def build(tmp):
          os.path.join(ROOT, "src", "rdr2-60fps.c"),
          os.path.join(ROOT, "test", "stub", "notify_stub.c"),
          os.path.join(ROOT, "test", "stub", "game_stub.c"),
-         "-o", exe], check=True)
+         "-lsqlite3", "-o", exe], check=True)
     return exe
 
 

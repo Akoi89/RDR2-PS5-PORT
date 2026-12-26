@@ -66,7 +66,7 @@
 #include <ps5/klog.h>
 #include <ps5/mdbg.h>
 
-#define TOOL_VERSION "1.0.0"
+#define TOOL_VERSION "1.1.0"
 
 /* process name shown by payload managers (PLDMGR lists processes whose name
  * ends in .elf; the kernel keeps at most 19 characters) */
@@ -714,6 +714,11 @@ static const char DEFAULT_SETTINGS[] =
     "mods=1\n"
     "# tile: 1 = the launcher wears the game's artwork and gives the game a PS5 tile of its own\n"
     "tile=1\n"
+    "# tiles on the home screen: 0 = the PS4 game, its PS5 tile and the launcher, 1 = without the\n"
+    "# PS4 game's, 2 = only the PS5 tile (hold Triangle while it opens for the launcher).\n"
+    "# The PS4 game's is there while you play, to go back to the game.\n"
+    "# Go back to 0 before you remove the port.\n"
+    "tiles=0\n"
     "# words: 1 = your own words from words.txt in the game's texts, 2 = also list the game's in texts.txt\n"
     "words=1\n";
 #include "keep.h"
@@ -1525,19 +1530,27 @@ static int send_file(int fd, const char *path) {
 }
 
 #include "tile.h"
+#include "shelf.h"
+/* One number of settings.ini as it is now. */
+static int setting_of(const char *key, int without) {
+    char line[256];
+    int v;
+    FILE *f = fopen(CONF_PATH, "r");
+    while (f && fgets(line, sizeof(line), f))
+        if ((v = setting(line, key)) >= 0)
+            without = v;
+    if (f)
+        fclose(f);
+    return without;
+}
+
 /* The launcher in the game's artwork and the game's own PS5 tile, unless settings.ini says tile=0.
  * `early`: only what the launcher waits for. */
 static void tile(const char *title, int early) {
     static char ours[128];
-    char line[256], art[256];
-    int v, want = 1;
-    FILE *f = fopen(CONF_PATH, "r");
-    while (f && fgets(line, sizeof(line), f))
-        if ((v = setting(line, "tile")) >= 0)
-            want = v != 0;
-    if (f)
-        fclose(f);
-    if (!want || !launcher_dir(ours))
+    char art[256];
+    int v;
+    if (!setting_of("tile", 1) || !launcher_dir(ours))
         return;
     snprintf(art, sizeof(art), TILE_ART "/%s", title);
     if (early) {
@@ -1550,6 +1563,44 @@ static void tile(const char *title, int early) {
         notify("the game now has a PS5 tile of its own. It comes to the home screen in a few seconds.");
     else if (v == TILE_FAILED)
         notify("the game's PS5 tile couldn't be made. Is " TILE_DIR " on a full drive?");
+}
+
+/* Which tiles the home screen shows. */
+static int tiles_wanted(void) {
+    const int v = setting_of("tiles", SHELF_ALL);
+    return v <= SHELF_GAME ? v : SHELF_ALL;
+}
+static int tiles(const char *title, int playing) {
+    const int want = tiles_wanted(), v = shelf_set(APP_DB, title, want, playing);
+    if (v <= 0)
+        return v;
+    if (v & (SHELF_PS4 | SHELF_LAUNCHER))
+        logmsg("INFO", "home screen: tiles=%d%s", want, want && playing ? ", with the PS4 one until the game is closed" : "");
+    if (want && v & SHELF_NO_TILE)
+        logmsg("WARN", "home screen: the game's PS5 tile isn't there yet, so the others stay");
+    return v;
+}
+
+/* With the launcher's tile hidden, every start says how to get to it. */
+static const char *way_back(void) {
+    return tiles_wanted() == SHELF_GAME ? "\nFor the launcher, hold Triangle while the game opens." : "";
+}
+
+/* Stays with the game until it is closed, and hides its tile then. */
+static void stay(const struct fg_info *fg) {
+    unsigned tries;
+    tiles(fg->titleid, 1); /* the console showed the launcher again when that closed */
+    core_run(fg->pid);
+    if (tiles_wanted() == SHELF_ALL)
+        return;
+#ifdef HOST_TEST
+    while (title_is_open(fg->titleid))
+#else
+    while (game_open(fg->pid))
+#endif
+        usleep(100000);
+    for (tries = 0; tiles(fg->titleid, 0) < 0 && tries < 4; tries++)
+        sleep(1); /* the console has its list in hand */
 }
 
 /* What the launcher shows: the game, the settings and the last log. */
@@ -1573,7 +1624,7 @@ static int tell(uint16_t port) {
           send_file(fd, CONF_PATH) || send_file(fd, LOG_PATH);
     close(fd);
     if (title[0])
-        tile(title, 0);
+        tile(title, 0), tiles(title, 0);
     return bad != 0;
 }
 
@@ -1600,6 +1651,8 @@ static int play(void) {
     }
     if (title_is_open(title))
         return 0;
+    tile(title, 0); /* the game's own tile keeps up with the launcher's folder this way too */
+    tiles(title, 1);
     rc = title_start(title);
     /* it can answer an error and still start the game: what comes to the front decides */
     logmsg("INFO", "asked the console to start %s v%s (0x%x)", title, ver, (unsigned)rc);
@@ -1707,9 +1760,9 @@ int main(void) {
             remember_session(fg.pid);
             res_report(fg.pid, res_base_addr, res_line, sizeof(res_line));
         }
-        notify("quality mode, 30 fps.%s%s%s", res_line[0] ? "\n" : "", res_line,
-               gfx_line(res));
-        core_run(fg.pid);
+        notify("quality mode, 30 fps.%s%s%s%s", res_line[0] ? "\n" : "", res_line,
+               gfx_line(res), way_back());
+        stay(&fg);
         return finish(EXIT_OK);
     }
 
@@ -1757,8 +1810,8 @@ int main(void) {
                "close the game, load this payload again, then start RDR2.%s",
                rc ? "\nThe picture can freeze at 60: see the log." : "");
     else
-        notify("%s.%s%s%s%s", g_fps ? "performance mode, 60 fps" : "quality mode without a limit", res_line[0] ? "\n" : "", res_line,
-               gfx_line(res), rc ? "\nThe picture can freeze at 60: see the log." : "");
-    core_run(fg.pid);
+        notify("%s.%s%s%s%s%s", g_fps ? "performance mode, 60 fps" : "quality mode without a limit", res_line[0] ? "\n" : "", res_line,
+               gfx_line(res), rc ? "\nThe picture can freeze at 60: see the log." : "", way_back());
+    stay(&fg);
     return finish(EXIT_OK);
 }

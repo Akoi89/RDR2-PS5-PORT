@@ -32,7 +32,7 @@ test: all
 	build/test_console artwork
 	build/test_console artwork # it is there from the start now
 	rm build/app0/assets/game1.pic
-	cp game/start build/app0/assets/ && build/test_console game; end=$$?; rm build/app0/assets/start; exit $$end
+	cp game/start build/app0/assets/ && build/test_console game && build/test_console triangle && build/test_console late; end=$$?; rm build/app0/assets/start; exit $$end
 
 clean:
 	rm -f build/*.o build/preview build/test_launcher

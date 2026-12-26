@@ -139,7 +139,7 @@ static uint32_t player() {
 
 // The game's own tile: the same program, with assets/start beside it. It sends the payload once and
 // ends, and the game's picture stays up all the while.
-static bool g_game_tile;
+static bool g_game_tile, g_triangle, g_pressed_late;  // and with Triangle held, before it opens or right after: the launcher's pages
 static int g_hidden;
 [[noreturn]] static void game_tile_closed(const char* path) {
   for (int i = 0; i < 200 && !sent(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -201,20 +201,28 @@ int sceUserServiceGetInitialUser(int* user) { return *user = 1, 0; }
 int scePadInit() { return 0; }
 int scePadOpen(int user, int, int, const void*) { return user == 1 ? 3 : -1; }
 int scePadReadState(int, void* data) {
-  static bool first = true;
+  using clock = std::chrono::steady_clock;
+  static const clock::time_point from = clock::now();
+  static int reads = 0;
+  const double t = std::chrono::duration<double>(clock::now() - from).count();
   uint8_t* d = static_cast<uint8_t*>(data);
   std::memset(d, 0, 120);
-  const uint32_t buttons = first ? 0x4000 : player();  // the button that opened the app is still down
-  first = false;
+  // As on a PS5: nothing in the very first read, then the top bit alone for as long as a button is down that
+  // was down before the app started (here the one that opened it, for a moment, or Triangle).
+  const bool before = !g_pressed_late && (g_triangle ? !g_flips : t < 0.3);
+  const uint32_t buttons = g_game_tile ? (!reads ? 0 : before || t < 0.06 ? 0x80000000 : g_flips ? player() :
+                                          g_pressed_late && t > 0.2 ? 0x1000 : 0) :
+                           !reads ? 0x4000 : player();
+  reads++;
   std::memcpy(d, &buttons, 4), d[4] = d[5] = 128;
   return 0;
 }
 int sceSystemServiceLoadExec(const char* path, char* const*) {
-  if (g_game_tile) game_tile_closed(path);
+  if (g_game_tile && !g_triangle) game_tile_closed(path);
   for (int i = 0; i < 200 && sent() < 2; i++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
   const handoff h = given(1);
   CHECK(!std::strcmp(path, "exit") && sent() == 2);
-  CHECK(h.play && !h.tell_port && !std::strcmp(h.launcher, "PPSA91899"));
+  CHECK(h.play && !h.tell_port && !std::strcmp(h.launcher, g_triangle ? "PPSA91898" : "PPSA91899"));
   CHECK(std::string(h.settings) == "# mine\nfps=0\n");
   std::ifstream f(APP_FOLDER "/assets/rdr2-ps5-port.elf", std::ios::binary);
   const std::string elf((std::istreambuf_iterator<char>(f)), {});
@@ -261,7 +269,8 @@ int main(int argc, char** argv) {
   g_artwork = argc > 1 && *argv[1] == 'a';
   g_had_artwork = g_artwork && std::ifstream(APP_FOLDER "/assets/game1.pic").good();
   if (argc > 1 && !g_artwork) {
-    g_game_tile = true;
+    g_pressed_late = *argv[1] == 'l', g_game_tile = true, g_triangle = *argv[1] == 't' || g_pressed_late;
+    if (g_triangle) return launcher_main();
     std::thread(loader).detach();
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   } else {

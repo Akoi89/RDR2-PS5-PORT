@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -22,6 +23,7 @@ rs.PORT = 47973 + AMERICAN
 MARK = b"RDR2PS5PORT/one\0"
 NO_GAME, RDR2 = t.NO_GAME, t.RDR2
 TITLE = RDR2[1]
+FONTS = ("oswald-latin-700-normal.ttf", "texgyreheroscn-bold.otf", "texgyreheroscn-regular.otf")
 
 
 def filled(exe, tell=0, play=0, launcher=b"", settings=b""):
@@ -128,7 +130,7 @@ def tile_checks(tmp, exe, ini):
     art = os.path.join(tmp, "pictures", TITLE)
     game = os.path.join(HERE, "..", "launcher", "game")
     parts = {"eboot.bin": os.urandom(200000), "sce_module/libc.prx": os.urandom(65536),
-             "assets/rdr2-ps5-port.elf": b"payload one",
+             "assets/rdr2-ps5-port.elf": b"payload one", **{"assets/" + f: f.encode() * 7 for f in FONTS},
              "assets/game/start": open(os.path.join(game, "start"), "rb").read(),
              "assets/game/param.json": open(os.path.join(game, "param.json"), "rb").read()}
     for name, data in parts.items():
@@ -162,6 +164,7 @@ def tile_checks(tmp, exe, ini):
     p, _ = report(exe)
     want = {"eboot.bin": parts["eboot.bin"], "sce_module/libc.prx": parts["sce_module/libc.prx"],
             "assets/rdr2-ps5-port.elf": b"payload one", "assets/start": parts["assets/game/start"],
+            **{"assets/" + f: f.encode() * 7 for f in FONTS},
             "sce_sys/param.json": parts["assets/game/param.json"], "sce_sys/icon0.png": b"icon0.png" * 9,
             "sce_sys/pic0.dds": b"pic0.dds" * 9, "sce_sys/pic1.dds": b"pic0.dds" * 9, "sce_sys/snd0.at9": b"snd0.at9" * 9}
     t.check("the launcher's program with the game's pictures, and nothing half written", there() == want, sorted(there()))
@@ -178,6 +181,95 @@ def tile_checks(tmp, exe, ini):
     p, _ = report(exe)
     want["assets/rdr2-ps5-port.elf"], want["sce_sys/icon0.png"] = b"payload two", b"mine"
     t.check("the program follows, the picture stays, not a word", there() == want and "TOAST" not in p.stdout, p.stdout)
+
+
+def shelf_checks(tmp, exe, ini):
+    """Which tiles the home screen shows. After tile_checks: the game's own PS5 tile is made."""
+    path = os.path.join(tmp, "app.db")
+    db = sqlite3.connect(path, isolation_level=None)
+    db.execute("CREATE TABLE tbl_iconinfo_0415175948 (titleId TEXT NOT NULL, dispLocation INT, visible INT, PRIMARY KEY(titleId))")
+    db.executemany("INSERT INTO tbl_iconinfo_0415175948 VALUES(?,?,1)",
+                   [(x, 138) for x in (TITLE, "PPSA91898", "PPSA91899", "PPSA00001")])
+    # another player, who has the game on a disc that isn't in: the console hid that one itself
+    db.execute("CREATE TABLE tbl_iconinfo_0000000077 (titleId TEXT NOT NULL, dispLocation INT, visible INT, PRIMARY KEY(titleId))")
+    db.executemany("INSERT INTO tbl_iconinfo_0000000077 VALUES(?,?,?)",
+                   [(TITLE, 139, 0), ("PPSA91898", 138, 1), ("PPSA91899", 138, 1)])
+    other = lambda: "".join(str(n) for n, in db.execute(  # noqa: E731
+        "SELECT visible FROM tbl_iconinfo_0000000077 ORDER BY titleId DESC"))  # launcher, PS5 tile, game
+
+    playing, used = [], [""]  # what is there while the game is open; what it was started from
+
+    def ask(*sql):  # the console's side has its own threads
+        with sqlite3.connect(path, isolation_level=None) as own:
+            return own.execute(*sql).fetchall()
+
+    def shows_it():  # the PS5 does this at every start, and with the launcher that has just closed
+        ask("UPDATE tbl_iconinfo_0415175948 SET visible=1 WHERE titleId IN(?,?)", (TITLE, used[0]))
+
+    def play(settings, launcher=b"PPSA91899", start=shows_it, by_hand=False):
+        used[0] = launcher.decode()
+        con = t.Console(tmp, [NO_GAME, RDR2])
+        if not by_hand:
+            con.fg_seq, con.launcher_looks = [NO_GAME], 2
+        playing.clear()
+        con.on_start, con.game_looks = start, 3
+        con.on_look = lambda: playing.append(shown())
+        rc, toasts, log = t.run(filled(exe, play=not by_hand, launcher=launcher, settings=settings), tmp, con, keep=True, settings=None)
+        return rc == 0 and con.started_titles == [(TITLE, 0)][by_hand:], toasts, log
+    shown = lambda: "".join(str(n) for n, in ask(  # noqa: E731
+        "SELECT visible FROM tbl_iconinfo_0415175948 ORDER BY titleId=? DESC, titleId DESC", (TITLE,)))  # game, launcher, PS5 tile, another
+
+    t.scenario("the home screen's tiles: as they come")
+    ok, toasts, log = play(b"fps=30\n")
+    t.check("the game starts, nothing is hidden or said", ok and shown() == "1111" and "home screen" not in log, log)
+    t.check("and it doesn't wait for the game to close", not playing, playing)
+    t.scenario("the home screen's tiles: game and launcher")
+    ok, toasts, log = play(b"fps=30\ntiles=1\n")
+    t.check("the PS4 game's is there while it runs", ok and playing == ["1111"] * 3, playing)
+    t.check("and hidden once it is closed", shown() == "0111" and log.index("tiles=1") > log.index("asked the console to start"), log)
+    t.check("no word about the launcher", not t.has(toasts, "Triangle"), toasts)
+    ok, toasts, log = play(b"", start=None)
+    t.check("it comes back for the next start, whatever the console does", ok and playing == ["1111"] * 3 and shown() == "0111" and
+            "until the game is closed" in log, (playing, shown()))
+    shows_it()
+    ok, toasts, log = play(b"", by_hand=True)
+    t.check("a game started by hand: the same", ok and playing == ["1111"] * 3 and shown() == "0111", (playing, shown()))
+    t.scenario("the home screen's tiles: game only")
+    ok, toasts, log = play(b"fps=30\ntiles=2\n")
+    t.check("the launcher's goes first, for every player", ok and playing == ["1011"] * 3, playing)
+    t.check("only the PS5 tile is left", shown() == "0011" and other() == "010", (shown(), other()))
+    t.check("the start's message says how to get to the launcher, and so does the log", sum("hold Triangle" in x for x in toasts) == 1 and
+            "hold Triangle" in toasts[-1] and "quality mode" in toasts[-1] and "hold Triangle" in log, toasts)
+    ours, tile = os.path.join(tmp, "launcher"), os.path.join(tmp, "homebrew", "PPSA91898")
+    write(os.path.join(ours, "assets/rdr2-ps5-port.elf"), b"payload three")
+    db.execute("UPDATE tbl_iconinfo_0415175948 SET visible=1 WHERE titleId='PPSA91899'")  # an update put it back
+    ok, toasts, log = play(b"", b"PPSA91898")
+    t.check("started from the PS5 tile: hidden again, and it follows an update", ok and shown() == "0011" and
+            open(os.path.join(tile, "assets/rdr2-ps5-port.elf"), "rb").read() == b"payload three", shown())
+    ok, toasts, log = play(b"", b"PPSA91898")
+    t.check("and again at every start", ok and sum("hold Triangle" in x for x in toasts) == 1 and len(toasts) == 1, toasts)
+    shows_it()  # the console was switched off while playing
+    p, _ = report(exe)
+    t.check("opening the launcher's pages hides it too", p.returncode == 0 and shown() == "0011", shown())
+    t.scenario("the home screen's tiles: without the PS5 tile")
+    db.execute("DELETE FROM tbl_iconinfo_0415175948 WHERE titleId='PPSA91898'")
+    ok, toasts, log = play(b"")
+    t.check("the others come back", ok and shown() == "111" and "isn't there yet" in log, log)
+    db.execute("INSERT INTO tbl_iconinfo_0415175948 VALUES('PPSA91898',138,1)")
+    play(b"")
+    t.scenario("the home screen's tiles: all three again")
+    ok, toasts, log = play(b"fps=30\ntiles=0\n")
+    t.check("all there, and the disc's stays the console's business", ok and shown() == "1111" and other() == "110", (shown(), other()))
+    t.scenario("the home screen's tiles: the console is busy with its list")
+    db.execute("BEGIN EXCLUSIVE")
+    con = t.Console(tmp, [NO_GAME, RDR2])
+    con.fg_seq, con.launcher_looks = [NO_GAME], 2
+    con.on_look = lambda: None
+    rc, toasts, log = t.run(filled(exe, play=1, launcher=b"PPSA91899", settings=b"fps=30\ntiles=2\n"), tmp, con, keep=True, settings=None)
+    db.execute("ROLLBACK")
+    t.check("the game starts all the same, nothing changed", rc == 0 and con.started_titles and shown() == "1111" and
+            "can't be read" in log, log)
+    db.close()
 
 
 def main():
@@ -232,6 +324,7 @@ def main():
     t.check("says so, starts nothing", not con.started_titles and t.has(toasts, "isn't installed"), toasts)
 
     tile_checks(tmp, exe, ini)
+    shelf_checks(tmp, exe, ini)
     artwork_checks(tmp, exe, ini)
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{sum(t.results)}/{len(t.results)} checks passed")

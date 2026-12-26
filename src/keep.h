@@ -89,7 +89,7 @@ static int keep_setting(const char *path, const char *line) {
  * asks `numbers` how the console is doing (src/stats.h). Ends within about 2 s of the game closing. */
 __attribute__((unused)) static void listen_core(int udp, const char *path, uint32_t pid, int (*open)(uint32_t pid),
                                                 void (*buttons)(uint32_t pid, uint32_t number), void (*numbers)(uint32_t pid)) {
-    const struct timeval tick = {2, 0};
+    const struct timeval tick = {0, 200000}; /* how soon a closed game is seen */
     static char s[KEPT + 64];
     setsockopt(udp, SOL_SOCKET, SO_RCVTIMEO, &tick, sizeof(tick));
     for (;;) {

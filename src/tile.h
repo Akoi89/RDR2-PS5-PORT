@@ -2,7 +2,8 @@
  * Copyright (C) 2026 theghostonline
  *
  * tile.h: the game's own PS5 tile. A tile's name, pictures and PS4 or PS5 mark belong to its title, so
- * this makes a PS5 title of the game: the launcher's program told to start the game at once, with the
+ * this makes a PS5 title of the game: the launcher's program told to start the game at once (or to show
+ * its pages, when Triangle is held), with the
  * name, pictures and music of the copy that is installed here. ShadowMountPlus puts the folder on the
  * home screen, as it did the launcher's. The game itself stays as it is. */
 #ifndef PORT_TILE_H
@@ -112,6 +113,11 @@ static int tile_make(const char *art, const char *ours)
                  {"/sce_module/libc.prx", "/sce_module/libc.prx", 1, 1},
                  {"/assets/rdr2-ps5-port.elf", "/assets/rdr2-ps5-port.elf", 1, 1},
                  {"/assets/game/start", "/assets/start", 1, 1},
+                 /* the launcher's pages, for when Triangle is held while it opens */
+                 {"/assets/oswald-latin-700-normal.ttf", "/assets/oswald-latin-700-normal.ttf", 1, 1},
+                 {"/assets/texgyreheroscn-bold.otf", "/assets/texgyreheroscn-bold.otf", 1, 1},
+                 {"/assets/texgyreheroscn-regular.otf", "/assets/texgyreheroscn-regular.otf", 1, 1},
+                 {PICTURES_FILE, PICTURES_FILE, 1, 0},
                  {"/icon0.png", "/sce_sys/icon0.png", 0, 1},
                  {"/pic0.dds", "/sce_sys/pic0.dds", 0, 0},
                  {"/pic0.dds", "/sce_sys/pic1.dds", 0, 0},

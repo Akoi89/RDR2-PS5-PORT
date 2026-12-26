@@ -30,7 +30,8 @@ everything back.
 
 **Home screen**
 - RDR2 Launcher. On your console it shows the artwork from your own copy instead of the sunset above
-- A PS5 tile for the game that starts it with everything on
+- A PS5 tile for the game that starts it with your settings from the launcher
+- Show all three RDR2 tiles, the game and the launcher, or only the game, see [Fewer tiles](#fewer-tiles)
 
 **Story mode menu**
 - 17 pages: player, weapons, horse, wagons, satchel, money and the law, unlocks, travel, spawner, people,
@@ -64,11 +65,27 @@ checks for that when the game starts, and leaves the game alone if it finds one.
 The first time you open it, the launcher takes the artwork from your installed game. Its own tile keeps the
 old picture until you uninstall RDR2 Launcher in ShadowMount+, which brings it straight back with the new one.
 
-It also makes a PS5 tile for the game, called Red Dead Redemption 2. Keep the PS4 tile, because that's the
-installed game. Starting from the PS4 tile gives you the normal PS4 game. If you don't want the new tile, set
+It also makes a PS5 tile for the game, called Red Dead Redemption 2. Don't delete the PS4 tile, because that's
+the installed game. Starting from it gives you the normal PS4 game. If you don't want the new tile, set
 `tile=0`, then delete the tile and `/data/homebrew/PPSA91898`.
 
 You can also load `rdr2-ps5-port.elf` yourself and then start the game.
+
+### Fewer tiles
+
+**Home Screen Tiles** on the launcher's Display page picks which ones you see, from the next time you press Play:
+
+- **Game and launcher** hides the PS4 tile
+- **Game only** hides the launcher too. Hold Triangle while the game opens to get to its pages
+
+The PS4 tile still shows while you play, because it's the way back into the game. It's hidden when you close
+the game, and gone from the home screen once you open something else.
+
+The hidden ones stay installed. Before you remove the port, choose **All three** and press Play once, or the
+PS4 game stays hidden.
+
+If you go to the home screen while playing, go back with the PS4 tile. The PS5 tile and the launcher close the
+game without asking, and you lose what you haven't saved.
 
 ## Using it
 
@@ -96,6 +113,7 @@ The launcher's pages change most settings. All of them are in `/data/rdr2-ps5-po
 | `mods` | `1`: use the mods folder |
 | `words` | `1`: use `words.txt`. `2`: also write the game's texts to `texts.txt` |
 | `tile` | `1`: artwork for the launcher and a PS5 tile for the game |
+| `tiles` | tiles you see. `0`: all three. `1`: the game and the launcher. `2`: only the game |
 | `list_files` | `1`: write the files the game opens to `files.txt` |
 | `report` | `1`: write more to the log, for a bug report |
 
@@ -176,7 +194,7 @@ only a small text file has been tried on a console, so tell me what works for yo
 ```sh
 export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk   # one that knows your firmware
 make -C src                                   # the payload
-tools/get_deps.sh                             # what the launcher is built with
+tools/get_deps.sh                             # what the launcher is built with, and SQLite
 tools/build_app.sh                            # the launcher, with the payload in it
 test/run_all.sh                               # every test, about half a minute
 ```

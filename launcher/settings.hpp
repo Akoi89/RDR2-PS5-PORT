@@ -53,6 +53,11 @@ inline const std::vector<Setting>& display_settings() {
        "Uses the lighting, weather and texture files in /data/rdr2-ps5-port/mods instead of the game's own. The game "
        "isn't changed, so turning this off brings its own files back.",
        {{"1", "On"}, {"0", "Off"}}, 0},
+      {"tiles", "Home Screen Tiles",
+       "Which RDR2 tiles you see when you aren't playing. The PS5 tile starts the game with your settings from here. "
+       "The PS4 tile is there while you play, to go back to the game. With Game only, hold Triangle while the game "
+       "opens to get to these pages. Choose All three before you remove this app.",
+       {{"0", "All three"}, {"1", "Game and launcher"}, {"2", "Game only"}}, 0},
   };
   return all;
 }

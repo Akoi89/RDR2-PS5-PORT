@@ -17,7 +17,7 @@ endif
 # the payload ends before main, without a word in the log.
 ELF := rdr2-ps5-port.elf
 
-CFLAGS := -Wall -Wextra -Werror -Os -I.
+CFLAGS := -Wall -Wextra -Werror -Os -I. -Wl,--strip-debug
 
 all: rdr2
 
@@ -32,13 +32,21 @@ core_image.h: $(wildcard ../core/*) ../tools/embed_core.py
 room_image.h: ../core/room.c ../core/room.ld
 	python3 ../tools/embed_core.py --room $(HOST_CLANG) $(HOST_LLD) $@
 
-rdr2: core_image.h room_image.h
-	$(CC) $(CFLAGS) -o "$(ELF)" rdr2-60fps.c ptwalk.c -lSceSystemService -lSceUserService
+# for the home screen's list of tiles (shelf.h)
+SQLITE := ../launcher/build/sqlite
+$(SQLITE)/sqlite3.c:
+	../tools/get_deps.sh sqlite
+sqlite3.o: $(SQLITE)/sqlite3.c Makefile
+	$(CC) -Os -w -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_DQS=0 \
+	  -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_TEMP_STORE=3 -c -o $@ $<
+
+rdr2: core_image.h room_image.h sqlite3.o
+	$(CC) $(CFLAGS) -I$(SQLITE) -o "$(ELF)" rdr2-60fps.c ptwalk.c sqlite3.o -lSceSystemService -lSceUserService
 
 send: rdr2
 	$(PS5_DEPLOY) -h $(PS5_HOST) -p $(PS5_PORT) "$(ELF)"
 
 clean:
-	rm -f "$(ELF)" core_image.h
+	rm -f "$(ELF)" core_image.h sqlite3.o
 
 .PHONY: all rdr2 send clean

@@ -59,11 +59,11 @@ def build(tmp, lock=47962):
          "-DHOST_TEST", "-Daccess=console_access", f'-DLOG_DIR="{tmp}/out"', f"-DFAKE_PORT={rs.PORT}",
          f'-DAPPMETA_DIR="{tmp}/appmeta"', "-DRES_SIZES_POLLS=20",
          f'-DTILE_DIR="{tmp}/homebrew/PPSA91898"', f'-DTILE_ART="{tmp}/pictures"',
-         f'-DLAUNCHER_APP="{tmp}/app/PPSA91899"', "-DLOOK_TRIES=50", f"-DLOCK_PORT={lock}",
+         f'-DLAUNCHER_APP="{tmp}/app/PPSA91899"', f'-DAPP_DB="{tmp}/app.db"', "-DLOOK_TRIES=50", f"-DLOCK_PORT={lock}",
          os.path.join(ROOT, "src", "rdr2-60fps.c"),
          os.path.join(ROOT, "test", "stub", "notify_stub.c"),
          os.path.join(ROOT, "test", "stub", "game_stub.c"),
-         "-o", exe], check=True)
+         "-lsqlite3", "-o", exe], check=True)
     return exe
 
 
