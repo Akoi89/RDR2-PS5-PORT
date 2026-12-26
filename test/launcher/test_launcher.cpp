@@ -177,17 +177,19 @@ static void pages(Fonts f) {
   {
     Launcher ui(f, t);
     ui.show(r);
-    run(ui, {kR1, kRight, kDown, kLeft, kUp, kUp, kLeft, kUp, kRight});
+    run(ui, {kR1, kRight});
+    CHECK(ui.settings() == "# mine\nfps=0\n");
+    run(ui, {kRight, kDown, kLeft, kUp, kUp, kLeft, kUp, kUp, kRight});
     CHECK(ui.settings() == "# mine\nfps=60\ngraphics=ultra\nmods=0\nrender_scale=5\n");
     run(ui, {kTriangle, kCircle});
     CHECK(ui.settings() == "# mine\nfps=60\ngraphics=ultra\nmods=0\nrender_scale=5\n");
     run(ui, {kTriangle, kCross});
-    CHECK(ui.settings() == "# mine\nfps=30\ngraphics=auto\nmods=1\nrender_scale=0\ncheckerboard=1\n");
+    CHECK(ui.settings() == "# mine\nfps=30\ngraphics=auto\nmods=1\nrender_scale=0\nnative4k=1\ncheckerboard=1\nstats=0\n");
     run(ui, {kR1, kRight, kDown, kDown, kCross, kDown, kCross});  // the controller's page: its own settings only
-    CHECK(ui.settings() == "# mine\nfps=30\ngraphics=auto\nmods=1\nrender_scale=0\ncheckerboard=1\ntriggers=80\ndualsense_buttons=0\nmenu=0\n");
+    CHECK(ui.settings() == "# mine\nfps=30\ngraphics=auto\nmods=1\nrender_scale=0\nnative4k=1\ncheckerboard=1\nstats=0\ntriggers=80\ndualsense_buttons=0\nmenu=0\n");
     run(ui, {kTriangle, kCross});
     CHECK(ui.settings() ==
-          "# mine\nfps=30\ngraphics=auto\nmods=1\nrender_scale=0\ncheckerboard=1\ntriggers=100\ndualsense_buttons=1\nmenu=1\nlight_bar=1\n");
+          "# mine\nfps=30\ngraphics=auto\nmods=1\nrender_scale=0\nnative4k=1\ncheckerboard=1\nstats=0\ntriggers=100\ndualsense_buttons=1\nmenu=1\nlight_bar=1\n");
     run(ui, {kR1, kUp, kDown, kLeft, kRight, kCircle}, 240);
     CHECK(ui.still() && !ui.leaving());
   }

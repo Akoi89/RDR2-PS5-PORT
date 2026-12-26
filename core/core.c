@@ -88,6 +88,12 @@ static void report(uint64_t now)
         to = number(to, end, ", horse ", g_game.horse, 0), number(to, end, g_game.riding ? " ridden, speed " : ", speed ", (int)(GET_ENTITY_SPEED(mover()) * 10), 1);
     }
     tell('L', "report: ", s);
+    const host_stats is = g_host->stats;
+    to = number(s, end, "", g_rate.fps, 1), to = number(to, end, " fps on the TV, slowest 1% ", g_rate.low, 1);
+    to = number(to, end, ", CPU ", is.cpu_load, 0), to = number(to, end, "% ", is.cpu_mhz, 0), to = number(to, end, " MHz ", is.cpu_temp, 0);
+    to = number(to, end, " C, GPU ", is.gpu_mhz, 0), to = number(to, end, " MHz ", is.gpu_temp, 0), to = number(to, end, " C, fan ", is.fan, 0);
+    to = number(to, end, "%, ", is.watts, 0), to = number(to, end, " W, pictures ", is.memory, 0), number(to, end, " MB of ", is.memory_all, 0);
+    tell('L', "numbers: ", s);
     if (!g_game.ped)
         return;
     /* and what a picture doesn't show for certain */
@@ -114,19 +120,28 @@ static void save_controller(int arg)
     tell_number('S', "dualsense_buttons=", g_buttons);
 }
 
+static void save_readout(int arg) { (void)arg, tell_number('S', "stats=", g_readout); }
+static void ask_stats(void)
+{
+    static int number;
+    tell_number('P', "", ++number);
+}
+
 /* The game sets this once, when it opens the screen. */
+static int g_was_pace;
 static void set_fps(int arg)
 {
     (void)arg;
     const int handle = g_host->flip_rate && g_host->screen ? *g_host->screen : 0;
-    const int wrong = handle > 0 ? g_host->flip_rate(handle, !g_sixty) : -1;
+    const int wrong = handle > 0 ? g_host->flip_rate(handle, g_pace == PACE_30) : -1;
     if (wrong < 0) {
-        g_sixty = !g_sixty;
+        g_pace = g_was_pace;
         tell_number('L', "the frame rate can't be changed: ", wrong);
         menu_say("The frame rate can't be changed right now");
         return;
     }
-    tell_number('S', "fps=", g_sixty ? 60 : 30);
+    g_was_pace = g_pace;
+    tell_number('S', "fps=", g_pace == PACE_FREE ? 0 : g_pace == PACE_60 ? 60 : 30);
 }
 
 /* ---- the DualSense ---- */
@@ -232,7 +247,9 @@ static void start(void)
     g.pad = -1, g.user = -1, g.socket = -1;
     if (g_host->socket)
         g.socket = g_host->socket(2, 2, 0);
-    g_triggers = g_host->triggers, g_light = g_host->light, g_buttons = g_host->buttons, g_sixty = g_host->fps == 60;
+    g_triggers = g_host->triggers, g_light = g_host->light, g_buttons = g_host->buttons;
+    g_was_pace = g_pace = !g_host->fps ? PACE_FREE : g_host->fps == 60 ? PACE_60 : PACE_30;
+    g_readout = g_host->readout;
     feel_forget(&g.feel);
     menu_tell = g_host->report ? tell_all : 0;
     pages_start();
@@ -291,6 +308,7 @@ static void frame(void)
         say("an online session started, so the core is off", 0);
     }
     pads_step(&core_table, g_buttons && !g.online, now);
+    menu_pictures();
     if (g.online)
         return;
 
@@ -312,8 +330,11 @@ static void frame(void)
     const uint32_t ours = menu_input(&first_page, buttons, now, playing && g_host->menu);
     hide(ours, g_menu.open || g_menu.eaten);
     if (g_host->menu && g_game.ped)
-        pages_step(1), draw_speed(), draw_readout();
+        pages_step(1), draw_speed();
+    if (g_game.ped) /* the launcher turns the numbers on too */
+        draw_readout();
     menu_draw(dt, now);
+    readout_step();
     report(now);
     if (g.pad >= 0)
         hands(&pad, playing, dt), controller(now);

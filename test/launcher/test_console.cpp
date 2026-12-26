@@ -215,7 +215,7 @@ int sceSystemServiceLoadExec(const char* path, char* const*) {
   const handoff h = given(1);
   CHECK(!std::strcmp(path, "exit") && sent() == 2);
   CHECK(h.play && !h.tell_port && !std::strcmp(h.launcher, "PPSA91899"));
-  CHECK(std::string(h.settings) == "# mine\nfps=60\n");
+  CHECK(std::string(h.settings) == "# mine\nfps=0\n");
   std::ifstream f(APP_FOLDER "/assets/rdr2-ps5-port.elf", std::ios::binary);
   const std::string elf((std::istreambuf_iterator<char>(f)), {});
   CHECK(g_sent.size() == 2 && g_sent[1].size() == elf.size());

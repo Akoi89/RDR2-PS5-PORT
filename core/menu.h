@@ -72,7 +72,8 @@ static struct {
     int repeats;
     float bar, in; /* the lit row's place; how far the panel is in, 0..1 */
     char note[112];
-    uint32_t asked; /* the dictionaries we asked the game for */
+    uint32_t held, asked; /* the dictionaries we have from the game, and those we asked for in this frame */
+    int idle; /* frames since the last picture */
     int stars;
     struct {
         uint32_t key;
@@ -170,12 +171,27 @@ static void box(float left, float top, float w, float h, colour c)
     DRAW_RECT((g_panel.x + (left + w / 2) * s) / 1920, (g_panel.y + (top + h / 2) * s) / 1080, w * s / 1920, h * s / 1080, c.r, c.g, c.b, c.a, 0, 1);
 }
 
-/* Is the dictionary in memory? Asks for it the first time. */
+/* Is the dictionary in memory? Asks for it in every frame, as the game's scripts do: it goes when the script
+ * it was asked for ends, and the core runs in another one then. */
 static int have(int dict)
 {
     if (!(g_menu.asked >> dict & 1))
         g_menu.asked |= 1u << dict, REQUEST_STREAMED_TEXTURE_DICT(DICT[dict], 0);
+    g_menu.held |= g_menu.asked, g_menu.idle = 0;
     return HAS_STREAMED_TEXTURE_DICT_LOADED(DICT[dict]);
+}
+/* Once a frame. The pictures are the game's again when the menu is closed, but not at once: what was drawn last
+ * reaches the graphics chip some frames later. The game uses the memory again right away when it is short of it,
+ * and then it stops ("Subrender", while travelling). */
+static void menu_pictures(void)
+{
+    g_menu.asked = 0;
+    if (!g_menu.held || ++g_menu.idle < 30)
+        return;
+    for (int d = 1; d < D_COUNT; d++)
+        if (g_menu.held >> d & 1)
+            SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED(DICT[d]);
+    g_menu.held = 0;
 }
 static int draw(picture p, float left, float top, float w, float h, float turn, colour c)
 {
@@ -362,10 +378,6 @@ static void menu_go(const page *p, int arg, const char *title)
 static void menu_close(void)
 {
     g_menu.open = 0, g_menu.eaten |= g_menu.last;
-    for (int d = 1; d < D_COUNT; d++) /* the pictures are the game's again */
-        if (g_menu.asked >> d & 1)
-            SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED(DICT[d]);
-    g_menu.asked = 0;
 }
 
 static void row_press(const row *r)

@@ -7,9 +7,11 @@
 #define PORT_PAGES_H
 
 #include "cheats.h"
+#include "readout.h"
 
 static void save_controller(int);
 static void set_fps(int);
+static void save_readout(int);
 static void save_options(int);
 static int g_triggers = 100, g_light = 1;
 
@@ -440,30 +442,6 @@ static void draw_speed(void)
     g_panel.x = g_panel.y = 0, g_panel.size = 1;
     ink(D_GENERIC, "help_text_1a", 860, 962, 200, 58, INK);
     words(s, 860, 1060, 991, 28, PAPER_HEX, CENTRE | TITLE);
-}
-
-/* the frame rate, and where the player is, in the corner the menu isn't in */
-static int g_readout;
-static const char *const READOUT_NAMES[] = {"Off", "Frame rate", "Frame rate and place"};
-static void draw_readout(void)
-{
-    static int frames, rate;
-    static uint64_t since;
-    char s[80], *to = s;
-    const char *const end = s + sizeof(s);
-    if (!g_readout)
-        return;
-    frames++;
-    if (g_game.now - since >= 500000)
-        rate = since ? (int)((uint64_t)frames * 10000000 / (g_game.now - since) + 5) / 10 : 0, frames = 0, since = g_game.now;
-    to = put_int(to, end, rate), to = put(to, end, " fps");
-    if (g_readout > 1) {
-        const vec3 at = g_game.at;
-        to = put(to, end, "    "), to = put_int(to, end, (int)at.x), to = put(to, end, ", "), to = put_int(to, end, (int)at.y), to = put(to, end, ", ");
-        to = put_int(to, end, (int)at.z), to = put(to, end, "    "), to = put_int(to, end, (int)_GET_TEMPERATURE_AT_COORDS(at.x, at.y, at.z)), put(to, end, " \302\260C");
-    }
-    g_panel.x = g_look.left ? 1920 - 40 - 460 : 40, g_panel.y = 24, g_panel.size = 1;
-    words(s, 0, 460, 16, 22, rate >= 55 || !rate ? "9FD08A" : PAPER_HEX, g_look.left ? RIGHT : LEFT);
 }
 
 static const row horse_rows[] = {
@@ -1373,14 +1351,14 @@ static void wear_light(int at)
 }
 static void set_strength(int arg) { (void)arg, SET_TIMECYCLE_MODIFIER_STRENGTH((float)g_light_strength / 100); }
 static void plain_look(int arg) { (void)arg, ANIMPOSTFX_STOP_ALL(), CLEAR_TIMECYCLE_MODIFIER(), menu_say("As the game was made"); }
-static int g_sixty;
-static const char *const FPS_NAMES[] = {"30 fps", "60 fps"};
+static const char *const PACE_NAMES[] = {"30 fps", "60 fps", "No limit"};
 static const row look_rows[] = {
-    {.kind = ROW_CHOICE, .name = "Frame rate", .value = &g_sixty, .high = 1, .names = FPS_NAMES, .run = set_fps,
-     .help = "At once. The graphics that go with it come with the next start", NOW},
+    {.kind = ROW_CHOICE, .name = "Frame rate", .value = &g_pace, .high = PACE_FREE, .names = PACE_NAMES, .run = set_fps,
+     .help = "At once. The graphics that go with it come with the next start: No limit has those of 30 fps", NOW},
     CHOICE("Camera", g_view, VIEW_NAMES, CREATE_CAM, "Free: the sticks move and turn it, L2 slower, R2 faster"),
     CHOICE("Camera distance", g_zoom, ZOOM_NAMES, SET_THIRD_PERSON_CAM_ORBIT_DISTANCE_LIMITS_THIS_UPDATE, 0),
-    CHOICE("On the screen", g_readout, READOUT_NAMES, DRAW_RECT, 0),
+    {.kind = ROW_CHOICE, .name = "On the screen", .value = &g_readout, .high = READ_ALL, .names = READOUT_NAMES, .run = save_readout, .fn = F_DRAW_RECT,
+     .help = "Performance: also the slowest 1%, heat, clocks, fan and power", NOW},
     SCREEN(SWITCH)
     HEAD("Light and colour"),
     GROUP("Light moods", C_LIGHTS, 0, "The game's own, from its cutscenes and interiors"),
@@ -1410,7 +1388,7 @@ static void all_off(int arg)
     (void)arg;
     for (int i = 0; i < COUNT(EFFECT); i++)
         *EFFECT[i].value = 0;
-    g_readout = g_speed = 0, plain_look(0), menu_say("Everything is off");
+    g_readout = g_speed = 0, save_readout(0), plain_look(0), menu_say("Everything is off");
 }
 static const row credits_rows[] = {
     HEAD("The menu's lists and calls"),
@@ -1418,10 +1396,11 @@ static const row credits_rows[] = {
     {.kind = ROW_DO, .name = "Native Menu Base", .extra = "Halen84"},
     {.kind = ROW_DO, .name = "cowboy-menu", .extra = "ricardoofnl"},
     {.kind = ROW_DO, .name = "Texture lists", .extra = "femga"},
-    HEAD("60 fps, loading and triggers"),
+    HEAD("60 fps, loading, triggers and numbers"),
     {.kind = ROW_DO, .name = "60 fps patcher", .extra = "armanate"},
     {.kind = ROW_DO, .name = "OpenLeonida", .extra = "jamesst20"},
     {.kind = ROW_DO, .name = "rdr2-dualsense", .extra = "OldKrab"},
+    {.kind = ROW_DO, .name = "PrefBar", .extra = "X1NONs"},
 };
 PAGE(credits, "Thanks to");
 #define LOOK(...) {__VA_ARGS__, .run = save_options, .keep = KEEP_ALWAYS}
@@ -1457,7 +1436,7 @@ static const row first_rows[] = {
     {.kind = ROW_PAGE, .name = "Be someone else", .to = &other_page, .icon = PIC(ITEMS, "clothing_generic_mask"), .help = "Anyone from the story, or an animal"},
     {.kind = ROW_PAGE, .name = "Moves and voice", .to = &moves_page, .icon = PIC(ITEMS, "kit_tobacco_pipe"), .help = "Emotes, scenes, walks and lines"},
     {.kind = ROW_PAGE, .name = "World", .to = &world_page, .icon = PIC(ITEMS, "kit_player_pocketwatch"), .help = "Time, weather and everything around you"},
-    {.kind = ROW_PAGE, .name = "Look of the game", .to = &look_page, .icon = PIC(ITEMS, "weapon_kit_camera"), .help = "30 or 60 fps, free camera, light moods"},
+    {.kind = ROW_PAGE, .name = "Look of the game", .to = &look_page, .icon = PIC(ITEMS, "weapon_kit_camera"), .help = "The frame rate, free camera, light moods"},
     {.kind = ROW_PAGE, .name = "Controller", .to = &controller_page, .icon = PIC(MENU, "menu_icon_circle"), .help = "Trigger effects and the light bar"},
     {.kind = ROW_PAGE, .name = "Settings", .to = &settings_page, .icon = PIC(SOCIAL, "settings"), .help = "Colours, size, favourites and what is kept"},
 };

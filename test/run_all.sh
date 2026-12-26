@@ -47,10 +47,17 @@ files_test() {
 order_test() {
     clang -arch x86_64 -std=gnu11 -Wall -Wextra -Werror -O1 -g test/core/test_order.c -o "$T/order" && "$T/order"
 }
+# src/room_image.h is what core/room.c makes
+room_test() {
+    python3 tools/embed_core.py --room "$L/clang" "$D" "$T/image/room_image.h" && cmp "$T/image/room_image.h" src/room_image.h &&
+        echo "1/1 checks passed"
+}
 start() { n=$1; shift; { "$@" >"$T/$n.log" 2>&1; echo $? >"$T/$n.exit"; } & }
 for k in 0 1 2; do
     start "patcher$k" python3 test/part.py test/run_tests.py $k 3
-    start "resolution$k" python3 test/part.py test/run_tests_combined.py $k 3
+done
+for k in 0 1 2 3 4 5 6; do # these mostly wait for the made-up game's clock
+    start "resolution$k" python3 test/part.py test/run_tests_combined.py $k 7
 done
 start handoff python3 test/test_handoff.py
 start american env RDR2_TITLE=CUSA03041 python3 test/test_handoff.py
@@ -59,10 +66,16 @@ start feel c_test feel
 start haptic c_test haptic
 start words c_test words
 start keep c_test keep
+start stats c_test stats
 start pads c_test pads
 start pictures c_test pictures
 start ptwalk c_test ptwalk
 start order order_test
+start room c_test room
+start roomcode room_test
+if [ -n "$RDR2_EBOOT" ]; then # the same in the game's own memory code
+    for k in 0 1 2; do start "realroom$k" "${PYTHON:-python3}" test/real_room.py "$RDR2_EBOOT" $k; done
+fi
 if python3 tools/embed_core.py "$L/clang" "$D" "$T/image/core_image.h" >"$T/image/log"; then
     start game game_test
     start files files_test files

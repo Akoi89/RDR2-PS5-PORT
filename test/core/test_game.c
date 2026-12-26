@@ -249,6 +249,27 @@ static int effect_is_here(uint32_t asset)
     return 0;
 }
 
+/* The game's pictures belong to the script that asks for them, and go when it ends or gives them back. The
+ * chip draws a frame or two later: a picture that is gone by then stopped 1.32 while travelling. */
+static struct {
+    uint32_t name;
+    int asked, drawn;
+} g_pictures[32];
+static void picture_rule(int what, const char *dict)
+{
+    const uint32_t name = name_hash(dict, 0);
+    int i = 0;
+    while (i < 31 && g_pictures[i].name && g_pictures[i].name != name)
+        i++;
+    g_pictures[i].name = name;
+    if (what == F_REQUEST_STREAMED_TEXTURE_DICT)
+        g_pictures[i].asked = g_frame;
+    else if (what == F_DRAW_SPRITE)
+        CHECK(g_pictures[i].asked == g_frame), g_pictures[i].drawn = g_frame;
+    else
+        CHECK(g_frame - g_pictures[i].drawn > 9 && g_pictures[i].asked), g_pictures[i].asked = 0;
+}
+
 /* what the satchel holds */
 static struct {
     uint32_t thing;
@@ -429,7 +450,9 @@ static void native(context *c, int i)
         if (g_shot)
             fprintf(g_shot, "box %f %f %f %f %d %d %d %d\n", a[0].f, a[1].f, a[2].f, a[3].f, a[4].i, a[5].i, a[6].i, a[7].i);
         break;
+    case F_REQUEST_STREAMED_TEXTURE_DICT: case F_SET_STREAMED_TEXTURE_DICT_AS_NO_LONGER_NEEDED: picture_rule(i, a[0].s); break;
     case F_DRAW_SPRITE:
+        picture_rule(i, a[0].s);
         CHECK(c->count == 12 && a[4].f > 0 && a[5].f > 0 && a[10].i > 0 && a[10].i <= 255);
         if (!strcmp(a[1].s, "selection_box_bg_1c"))
             g_screen.bar = a[3].f * 1080;
@@ -501,6 +524,15 @@ static int fake_trigger(int handle, const void *e)
 }
 static int g_flip = -1, g_flips, g_flip_fails;
 static int fake_flip(int handle, int rate) { return handle != 0x51 || g_flip_fails ? (int)0x80290009 : (g_flips++, g_flip = rate, 0); }
+static int g_tv_every = 1; /* the TV gets a picture in every so many frames */
+static int fake_status(int handle, void *to)
+{
+    static uint64_t tv[8] = {5000, 0, 7, 7, 7, 7, 7, 7};
+    const uint64_t us = (uint64_t)(g_frame / g_tv_every * g_tv_every) * 16667;
+    if (tv[1] != us)
+        tv[0]++, tv[1] = us;
+    return handle != 0x51 ? (int)0x80290009 : (memcpy(to, tv, sizeof(tv)), 0);
+}
 static int fake_light(int handle, const void *c) { return memcpy(g_light_bar, c, 3), handle == 5 ? 0 : -1; }
 static void *fake_mmap(void *hint, size_t size, int prot, int flags, int fd, long off)
 {
@@ -524,7 +556,7 @@ static intptr_t kernel_dynlib_dlsym(pid_t pid, uint32_t handle, const char *name
     } all[] = {{"mmap", fake_mmap}, {"munmap", fake_munmap}, {"sceKernelGetProcessTime", fake_time}, {"socket", socket},
                {"sendto", sendto}, {"sceUserServiceGetInitialUser", fake_user}, {"scePadGetHandle", fake_pad},
                {"scePadReadState", fake_read}, {"scePadSetTriggerEffect", fake_trigger}, {"scePadSetLightBar", fake_light},
-               {"sceVideoOutSetFlipRate", fake_flip}};
+               {"sceVideoOutSetFlipRate", fake_flip}, {"sceVideoOutGetFlipStatus", fake_status}};
     (void)pid, (void)handle;
     if (g_missing && !strcmp(name, g_missing))
         return 0;
@@ -586,15 +618,19 @@ static void picture(const char *name)
     g_shot = fopen(path, "w"), frames(1), fclose(g_shot), g_shot = NULL;
 }
 
-static int g_udp;
+static int g_udp, g_stats_asked;
+static host_stats g_console;
 static int packet(char out[1500])
 {
     ssize_t n;
     while ((n = recv(g_udp, out, 1499, MSG_DONTWAIT)) >= 0) {
         out[n] = 0;
-        if (strncmp(out, "B ", 2))
+        if (!strncmp(out, "B ", 2)) /* both as the payload does */
+            pads_ask(1, (uint32_t)strtoul(out + 2, NULL, 10));
+        else if (!strncmp(out, "P ", 2))
+            g_stats_asked++, inj_put(1, g_core_at + CORE_TABLE + offsetof(core_host, stats), &g_console, sizeof(g_console));
+        else
             return 1;
-        pads_ask(1, (uint32_t)strtoul(out + 2, NULL, 10)); /* as the payload does */
     }
     return 0;
 }
@@ -786,6 +822,7 @@ int main(int argc, char **argv)
     if (g_part) /* every part with another picture */
         g_wide = g_part == 1 ? 3840 : g_part == 2 ? 1920 : 2560;
     g_udp = socket(AF_INET, SOCK_DGRAM, 0);
+    setsockopt(g_udp, SOL_SOCKET, SO_RCVBUF, &(int){6 << 20}, sizeof(int)); /* it isn't read all the time, as the payload does */
     bind(g_udp, (struct sockaddr *)&at, sizeof(at)), getsockname(g_udp, (struct sockaddr *)&at, &size);
     host.port = ntohs(at.sin_port);
     snprintf(host.options, KEPT, "%08x:1,%08x:99,12345678:1,", key_of("Player/Endless stamina"), key_of("Player/Swimming"));
@@ -1059,8 +1096,24 @@ int main(int argc, char **argv)
     CHECK(shows("can't be changed right now") && shows("30 fps") && !g_flips && !told("S fps=")); /* the screen isn't open yet */
     *(int *)(g_base + 0x91c09f0) = 0x51, tap(RIGHT);
     CHECK(g_flips == 1 && !g_flip && shows("60 fps") && told("S fps=60"));
-    tap(LEFT), CHECK(g_flips == 2 && g_flip == 1 && told("S fps=30"));
-    g_flip_fails = 1, tap(RIGHT), CHECK(g_flips == 2 && shows("30 fps") && told("can't be changed: -2144796663")), g_flip_fails = 0;
+    tap(RIGHT), CHECK(g_flips == 2 && !g_flip && shows("No limit") && told("S fps=0")), tap(LEFT);
+    tap(LEFT), CHECK(g_flips == 4 && g_flip == 1 && told("S fps=30"));
+    /* the numbers on the screen: first only what the core knows itself */
+    CHECK(go("On the screen")), told(""), g_stats_asked = 0, tap(RIGHT), frames(80);
+    CHECK(shows("60 fps") && !shows("1% low") && told("S stats=1") && (host.report || !g_stats_asked)), taps(RIGHT, 2);
+    CHECK(shows("Performance") && told("S stats=3")), frames(300), told(""); /* the tests' own clock is fast */
+    CHECK(shows("60 fps") && shows("16.7 ms") && shows("1% low 60") && !shows("CPU") && !shows("Fan and power") && g_stats_asked);
+    g_console = (host_stats){62, 3500, 61, 2230, 66, 41, 158, 1934, 2187}, told(""), frames(65), told(""), frames(65), told(""), frames(2);
+    CHECK(shows("62%") && shows("3.50 GHz") && shows("61 \302\260C") && shows("2.23 GHz") && shows("66 \302\260C"));
+    CHECK(shows("Fan and power") && shows("41%") && shows("158 W") && shows("1.88 GB")), picture("22-numbers");
+    g_tv_every = 2, frames(100), CHECK(shows("30 fps") && shows("33.3 ms") && shows("1% low 30")); /* what the TV gets counts */
+    g_tv_every = 200, frames(400), CHECK(shows("30 fps")); /* a loading screen is no frame rate */
+    while (g_frame % 200 != 150)
+        frames(1);
+    g_tv_every = 1, frames(100), CHECK(shows("60 fps") && shows("1% low 60"));
+    CHECK(told("numbers: ") == host.report), g_console = (host_stats){0}, taps(LEFT, 3), frames(2), CHECK(!shows("1% low") && told("S stats=0"));
+    CHECK(go("Frame rate"));
+    g_flip_fails = 1, tap(RIGHT), CHECK(g_flips == 4 && shows("30 fps") && told("can't be changed: -2144796663")), g_flip_fails = 0;
     frames(200), picture("22-look"), do_row("Light moods"), tap(CROSS);
     CHECK(calls(F_SET_TIMECYCLE_MODIFIER)), taps(CIRCLE, 2);
     do_row("Moves and voice"), do_row("Emotes"), do_row("Dances"), lit(), picture("23-dances"), tap(CROSS);
@@ -1182,6 +1235,12 @@ int main(int argc, char **argv)
     /* the menu can't be opened while loading, and an online session ends it all */
     frames(250), g_loading = 1, toggle(), g_loading = 0, frames(2);
     CHECK(!g_screen.sprite_count);
+    /* the numbers don't need the menu */
+    const int32_t no = 0, yes = 1;
+    const uint64_t has_menu = g_core_at + CORE_TABLE + offsetof(core_host, menu);
+    open_at("Look of the game"), go("On the screen"), tap(RIGHT), toggle(), inj_put(1, has_menu, &no, 4), frames(60);
+    CHECK(shows(" fps")), toggle(), CHECK(!g_screen.sprite_count && shows(" fps"));
+    inj_put(1, has_menu, &yes, 4), open_at("Look of the game"), go("On the screen"), tap(LEFT), toggle(), frames(5), CHECK(!shows(" fps"));
     open_at("Player/Can't be hurt"), toggle(), frames(40);
     if (icons_back())
         open_at("Controller/DualSense buttons"), toggle(), frames(40);

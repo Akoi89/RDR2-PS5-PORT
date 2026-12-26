@@ -24,14 +24,19 @@ struct Setting {
 inline const std::vector<Setting>& display_settings() {
   static const std::vector<Setting> all = {
       {"fps", "Frame Rate",
-       "30 is the quality mode: the game's own pace, with room for better graphics. 60 is the performance mode: "
-       "smoother and quicker to react, and heavy places like Saint Denis can drop below it.",
-       {{"30", "30 fps"}, {"60", "60 fps"}}, 0},
+       "30 is the quality mode: the best picture at a steady pace. No limit is the same picture as fast as the console "
+       "can draw it, about 40 fps, which is quicker to react but less even. 60 is the performance mode: smoothest, and "
+       "heavy places like Saint Denis can drop below it.",
+       {{"30", "30 fps"}, {"0", "No limit"}, {"60", "60 fps"}}, 0},
       {"graphics", "Graphics",
-       "Uses the PC version's own settings, which are still in the PS4 game. Automatic is Quality at 30 fps and "
-       "Original at 60. Ultra also raises shadows, reflections and light shafts, and may need more memory "
-       "than the game has.",
+       "Uses the PC version's own settings, which are still in the PS4 game. Automatic is Quality at "
+       "60 fps and Ultra otherwise. Ultra sets everything to its highest: shadows, reflections, light shafts, water, grass, trees "
+       "and how far away things keep their detail. Quality is lighter, and holds 60 fps.",
        {{"auto", "Automatic"}, {"stock", "Original"}, {"quality", "Quality"}, {"ultra", "Ultra"}}, 0},
+      {"native4k", "Full 4K",
+       "Draws the whole 3840x2160 picture. The PS4 Pro only draws half of it, in a checkerboard, and fills in the "
+       "rest. It looks best with 30 fps. With Always, 60 fps won't hold.",
+       {{"1", "Except at 60 fps"}, {"2", "Always"}, {"0", "Off"}}, 0},
       {"checkerboard", "4K Output",
        "Lets the game draw its 4K picture on a 1080p TV too, which makes it much sharper there. A 4K TV always "
        "gets it.",
@@ -40,6 +45,10 @@ inline const std::vector<Setting>& display_settings() {
        "How large a picture the game draws before it is scaled to 4K. Lower it when 60 fps isn't steady.",
        {{"0", "Full, 2160p"}, {"5", "5/6, 1800p"}, {"3", "3/4, 1620p"}, {"2", "2/3, 1440p"}, {"1", "1/2, 1080p"}},
        0},
+      {"stats", "Numbers on Screen",
+       "In a corner while you play. Performance shows the frame rate, how slow the slowest 1% is, the console's heat, "
+       "clocks, fan and power, and the memory the picture uses. Also in the game's menu, under Look of the game.",
+       {{"0", "Off"}, {"1", "Frame rate"}, {"2", "Frame rate and place"}, {"3", "Performance"}}, 0},
       {"mods", "Mods",
        "Uses the lighting, weather and texture files in /data/rdr2-ps5-port/mods instead of the game's own. The game "
        "isn't changed, so turning this off brings its own files back.",

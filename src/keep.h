@@ -16,8 +16,9 @@
 #include <unistd.h>
 #include "../core/host.h"
 
-/* The first is 30 or 60, the next ones are numbers from 0 to 100, the others the menu's own short code (core/pages.h). */
-static const char *const KEEP_KEYS[] = {"fps=", "triggers=", "light_bar=", "dualsense_buttons=", "options=", "favourites=", "places="};
+/* The first is 30, 60 or 0 for no limit, the next KEEP_NUMBERS are from 0 to 100, the others the menu's own short code (core/pages.h). */
+enum { KEEP_NUMBERS = 4 };
+static const char *const KEEP_KEYS[] = {"fps=", "triggers=", "light_bar=", "dualsense_buttons=", "stats=", "options=", "favourites=", "places="};
 #define KEEP_CODE "0123456789abcdef:,;.-"
 
 /* One of the menu's codes, without its line end, into `out`; anything else in it empties it. */
@@ -47,9 +48,9 @@ static int keep_setting(const char *path, const char *line) {
         }
     if (!key)
         return 0;
-    if (i < 4) {
+    if (i <= KEEP_NUMBERS) {
         v = strtol(line + key, &end, 10);
-        if (end == line + key || *end || v < 0 || v > 100 || (!i && v != 30 && v != 60))
+        if (end == line + key || *end || v < 0 || v > 100 || (!i && v && v != 30 && v != 60))
             return 0;
     } else if (strpbrk(line, "\r\n") || !keep_code(code, line + key)) {
         return 0;
@@ -84,9 +85,10 @@ static int keep_setting(const char *path, const char *line) {
 }
 
 /* Unused in the patcher's own tests, which have no game to listen to.
- * "L words" goes to the log, "S key=value" to the file, "B number" to `buttons` (src/pads.h). Ends within about 2 s of the game closing. */
+ * "L words" goes to the log, "S key=value" to the file, "B number" to `buttons` (src/pads.h), and "P number"
+ * asks `numbers` how the console is doing (src/stats.h). Ends within about 2 s of the game closing. */
 __attribute__((unused)) static void listen_core(int udp, const char *path, uint32_t pid, int (*open)(uint32_t pid),
-                                                void (*buttons)(uint32_t pid, uint32_t number)) {
+                                                void (*buttons)(uint32_t pid, uint32_t number), void (*numbers)(uint32_t pid)) {
     const struct timeval tick = {2, 0};
     static char s[KEPT + 64];
     setsockopt(udp, SOL_SOCKET, SO_RCVTIMEO, &tick, sizeof(tick));
@@ -107,6 +109,8 @@ __attribute__((unused)) static void listen_core(int udp, const char *path, uint3
             logmsg("GAME", "%s", s + 2);
         else if (n > 2 && s[0] == 'B' && s[1] == ' ')
             buttons(pid, (uint32_t)strtoul(s + 2, NULL, 10));
+        else if (n > 2 && s[0] == 'P' && s[1] == ' ')
+            numbers(pid);
         else if (n > 2 && s[0] == 'S' && s[1] == ' ' && !keep_setting(path, s + 2))
             logmsg("WARN", "couldn't keep %.60s", s + 2);
     }

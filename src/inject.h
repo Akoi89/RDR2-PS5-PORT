@@ -234,6 +234,7 @@ static void inj_table(uint32_t pid, uint64_t base, uint64_t moved, core_host *h)
     SYMBOL(pad_trigger, pad, "scePadSetTriggerEffect");
     SYMBOL(pad_light, pad, "scePadSetLightBar");
     SYMBOL(flip_rate, video, "sceVideoOutSetFlipRate");
+    SYMBOL(flip_status, video, "sceVideoOutGetFlipStatus");
 #undef SYMBOL
 }
 

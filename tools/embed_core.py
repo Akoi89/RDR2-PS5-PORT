@@ -3,7 +3,11 @@
 player's own files and words), and writes both as a C header for the payload: the bytes of their memory, the places
 that hold an address in it, and where their hooks and tables are.
 
+With --room the same for core/room.c, the memory for the full 4K picture. That one is linked at its place in the
+game and has no address in it. src/room_image.h is kept with the source, so the tests need no compiler for it.
+
 Usage: embed_core.py clang ld.lld out.h
+       embed_core.py --room clang ld.lld src/room_image.h
 """
 import struct
 import subprocess
@@ -58,7 +62,38 @@ def build(clang: str, lld: str, source: str, wanted: list[str]) -> list[str]:
             f"static const uint8_t {prefix}_BYTES[] = {{\n    " + ",\n    ".join(lines) + "};"]
 
 
+def room(clang: str, lld: str) -> list[str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        obj, elf = Path(tmp) / "room.o", Path(tmp) / "room.elf"
+        subprocess.run([clang, *FLAGS, "-c", CORE / "room.c", "-o", obj], check=True)
+        subprocess.run([lld, "-z", "max-page-size=16", "-T", CORE / "room.ld", obj, "-o", elf], check=True)
+        data = elf.read_bytes()
+    shoff, shnum = struct.unpack_from("<Q", data, 40)[0], struct.unpack_from("<H", data, 60)[0]
+    sections = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + 64 * i) for i in range(shnum)]
+    inside = [s for s in sections if s[2] & 2]
+    assert len(inside) == 1 and not any(s[1] == 4 for s in sections), "only code, with distances and no addresses"
+    _, _, _, place, at, length, _, _, _, _ = inside[0]
+    symbols = {}
+    for _, kind, _, _, start, size, link, _, _, _ in sections:
+        if kind == 2:
+            for i in range(start, start + size, 24):
+                name, _, _, _, value, _ = struct.unpack_from("<IBBHQQ", data, i)
+                name += sections[link][4]
+                symbols[data[name:data.index(b"\0", name)].decode()] = value
+    image = data[at:at + length]
+    lines = [", ".join(f"0x{b:02x}" for b in image[i:i + 16]) for i in range(0, len(image), 16)]
+    print(f"room: {len(image)} bytes at {place:#x}")
+    return [f"#define ROOM_CAVE {place:#x}u", f"#define ROOM_STATE {symbols['room']:#x}u",
+            *(f"#define {name.upper()} {symbols[name]:#x}u" for name in ("room_alloc", "room_free", "room_size", "room_picture")),
+            f"#define ROOM_LEN {len(image)}u",
+            "static const uint8_t ROOM_CODE[ROOM_LEN] = {\n    " + ",\n    ".join(lines) + "};"]
+
+
 def main() -> None:
+    if sys.argv[1] == "--room":
+        Path(sys.argv[4]).write_text("\n".join([
+            "/* Made by tools/embed_core.py from core/room.c. */", *room(*sys.argv[2:4])]) + "\n")
+        return
     clang, lld, out = sys.argv[1:4]
     Path(out).write_text("\n".join([
         "/* Made by tools/embed_core.py from core/core.c and core/files.c. */",

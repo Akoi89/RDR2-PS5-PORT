@@ -17,9 +17,13 @@ everything back.
 
 **Picture**
 - 60 fps performance mode or 30 fps quality mode. You can switch while you play
+- No limit: the quality mode as fast as the console can draw it, about 40 fps
+- The quality mode draws the full 3840x2160 picture with every graphics setting at its highest, see
+  [Full 4K](#full-4k)
 - No more freezing at 60, see [60 fps](#60-fps)
-- The PS4 Pro's 4K checkerboard picture, on 1080p TVs too, and lower render resolutions
-- 38 graphics settings from the PC version, as two presets or one by one. A preset only turns things up
+- The PS4 Pro's 4K checkerboard picture at 60 fps, on 1080p TVs too, and lower render resolutions
+- Numbers on the screen while you play: frame rate, the slowest 1%, heat, clocks, fan, power and memory
+- 39 graphics settings from the PC version, as two presets or one by one. A preset only turns things up
 
 **DualSense**
 - Adaptive triggers with their own feel for each weapon
@@ -81,9 +85,11 @@ The launcher's pages change most settings. All of them are in `/data/rdr2-ps5-po
 
 | Setting | |
 |---|---|
-| `fps` | `30` or `60` |
-| `graphics` | `auto`, `stock`, `quality` or `ultra`. `auto` is quality at 30 fps and stock at 60 |
-| `checkerboard` | `1`: 4K checkerboard on a 1080p TV too |
+| `fps` | `30`, `60` or `0` for no limit, see [No limit](#no-limit) |
+| `graphics` | `auto`, `stock`, `quality` or `ultra`. `auto` is quality at 60 fps and ultra otherwise |
+| `native4k` | `1`: full 4K, except at 60 fps. `2`: at 60 too, which won't hold 60. `0`: always checkerboard |
+| `stats` | numbers on the screen. `1`: frame rate. `2`: and where you are. `3`: all of them. Also in the menu |
+| `checkerboard` | `1`: the 4K picture on a 1080p TV too |
 | `render_scale` | `0` full, `5` 1800p, `3` 1620p, `2` 1440p, `1` 1080p |
 | `triggers` | trigger strength, `0` (off) to `100` |
 | `light_bar` | `1`: health, Dead Eye and the law on the light bar |
@@ -98,6 +104,28 @@ The launcher's pages change most settings. All of them are in `/data/rdr2-ps5-po
 Any name in [src/gfx_settings.h](src/gfx_settings.h) works as a setting too, for example `grassLod=2.0`.
 
 If something goes wrong, `port.log` in the same folder says what happened.
+
+## Full 4K
+
+On a PS4 Pro the game draws 1920x2160 and fills in every other pixel to make 4K. It can draw all of 3840x2160
+too, but that needs about 455 MB more than it has for its pictures, and it stops when that runs out. The highest
+shadows need another 320 MB.
+
+That memory comes from the game's main memory, which the PS4 Pro has more of than the first PS4. If
+there isn't enough when the game starts, you get the checkerboard picture, and `port.log` says so. The code is
+[core/room.c](core/room.c).
+
+The resolution is set when the game starts. If you start at 30 and switch to 60 in the menu, the picture stays
+full 4K and 60 won't hold. Start at 60 for a steady 60.
+
+## No limit
+
+At 30 fps the quality mode has time to spare. `fps=0`, or **No limit** in the launcher and the menu, lets it run
+as fast as the console can draw it. I measured 36 to 46 fps with everything at its highest, standing and turning
+in towns and in the swamp.
+
+It reacts quicker than 30, but it looks less even. The TV gets 60 pictures a second, so some frames stay for one
+of them and some for two. PS4 games can't use the PS5's VRR, which would fix that.
 
 ## 60 fps
 
@@ -184,6 +212,8 @@ Every release gets posted on Discord, and it's the quickest place to get help: [
 - **[elripalda](https://github.com/elripalda/gta4-ps5)**: the launcher's layout
 - **[BlackBear](https://github.com/BlackBearRevived/ps5-native-app-boilerplate)** and
   **[John Törnblom](https://github.com/ps5-payload-dev/sdk)**: the tools that make PS5 apps and payloads
+- **[X1NONs](https://github.com/X1NONs/PrefBar)**: PrefBar, which showed how to read the console's heat, clocks,
+  fan and power
 - **[jamesst20](https://github.com/jamesst20/OpenLeonidaMenu)**: how a menu gets into a running game
 - **[bt-rs](https://github.com/bt-rs/rdr2-ps4-modding)**: how the PS4 version stores its pictures
 - **[ricardoofnl](https://github.com/ricardoofnl/cowboy-menu)**, **fresnohernandez99**, **femga** and

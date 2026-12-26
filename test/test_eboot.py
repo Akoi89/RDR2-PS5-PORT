@@ -17,6 +17,7 @@ SITES = check_eboot.known_sites(SOURCE)
 CODE = 0x7549000  # as long as the real one's code, so every site is inside
 STUB, SLOT, DATA = 0x6B5DD60, 0x7600000, 0x7600000
 SUBMIT, SUBMIT_STUB, SLEEP = 0x1458F0, 0x6B5F090, 0x6B5DBC0  # what the frame order (src/order.h) calls
+ROOM = check_eboot.room_functions()
 results = []
 
 
@@ -58,6 +59,17 @@ def make(path, natives, prepatched=False, flip="sceVideoOutSetFlipRate", spoil=N
             code[at + 32:at + 35] = b"\x31\xf6\x90"
     for i, stub in enumerate((STUB, SUBMIT_STUB, SLEEP)):
         code[stub:stub + 6] = b"\xff\x25" + struct.pack("<i", SLOT + 8 * i - (stub + 6))
+    for i, name in enumerate(("game_lock", "game_unlock"), 3):
+        stub = ROOM[name] - IMAGE_BASE
+        code[stub:stub + 6] = b"\xff\x25" + struct.pack("<i", SLOT + 8 * i - (stub + 6))
+    for name in ("alloc", "free", "fits", "kind"):
+        at = ROOM[f"game_main_{name}"] - IMAGE_BASE
+        code[at:at + 4] = b"\x55\x48\x89\xe5" if spoil != "memory" or name != "kind" else b"\xcc" * 4
+    pool = bytearray(96)
+    for at, name in ((0x20, "alloc"), (0x30, "free"), (0x58, "size")):
+        struct.pack_into("<Q", pool, at, ROOM[f"game_pool_{name}"] - IMAGE_BASE)
+    if spoil == "pool":
+        pool[0x20] ^= 1
     code[SUBMIT:SUBMIT + 5] = b"\xe9" + struct.pack("<i", (SUBMIT_STUB if spoil != "submit" else STUB) - (SUBMIT + 5))
     at = 0x1000
     table = settings_table(spoil)
@@ -72,21 +84,22 @@ def make(path, natives, prepatched=False, flip="sceVideoOutSetFlipRate", spoil=N
     if spoil == "tail":
         code[check_eboot.TAIL + 0x900] = 1
     strings, symbols, slots = b"\0", bytes(24), b""
-    for i, name in enumerate((flip, "sceGnmSubmitCommandBuffers", "sceKernelUsleep")):
+    for i, name in enumerate((flip, "sceGnmSubmitCommandBuffers", "sceKernelUsleep", "scePthreadMutexLock", "scePthreadMutexUnlock")):
         symbols += struct.pack("<I", len(strings)) + bytes(20)
         strings += nid(name).encode() + b"#A#B\0"
         slots += struct.pack("<QQq", SLOT + 8 * i, (i + 1) << 32 | 7, 0)
-    lib = strings.ljust(64, b"\0") + symbols
+    lib = strings.ljust(128, b"\0") + symbols
     rela = len(lib)
     lib += slots
     names = len(lib)
     dyn = b"".join(struct.pack("<QQ", *t) for t in (
-        (0x61000035, 0), (0x61000039, 64), (0x61000029, rela), (0x6100002D, len(slots))))
+        (0x61000035, 0), (0x61000039, 128), (0x61000029, rela), (0x6100002D, len(slots))))
     off = 0x4000
     segs = [(1, 5, off, 0, CODE), (1, 6, off + CODE, DATA, 0x100),
             (0x61000000, 4, off + CODE + 0x100, 0, names + len(dyn)),  # the list of what is where is inside it
             (2, 6, off + CODE + 0x100 + len(lib), 0, len(dyn)),
-            (1, 6, off + CODE + 0x100 + len(lib) + len(dyn), table_at, len(table))]
+            (1, 6, off + CODE + 0x100 + len(lib) + len(dyn), table_at, len(table)),
+            (1, 6, off + CODE + 0x100 + len(lib) + len(dyn) + len(table), check_eboot.ROOM_TABLE - IMAGE_BASE, len(pool))]
     head = bytearray(b"\x7fELF".ljust(0x40, b"\0"))
     struct.pack_into("<Q", head, 0x20, 0x40)
     struct.pack_into("<H", head, 0x38, len(segs))
@@ -96,14 +109,14 @@ def make(path, natives, prepatched=False, flip="sceVideoOutSetFlipRate", spoil=N
         blocks = [(i, s) for i, s in enumerate(segs) if s[0] != 2]
         front, body = bytearray(b"\x4f\x15\x3d\x1d".ljust(0x20, b"\0")), b""
         struct.pack_into("<H", front, 0x18, len(blocks))
-        parts = {0: bytes(code), 1: bytes(0x100), 2: lib + dyn, 4: table}
+        parts = {0: bytes(code), 1: bytes(0x100), 2: lib + dyn, 4: table, 5: bytes(pool)}
         first = 0x20 + 32 * len(blocks) + len(head)
         for i, _ in blocks:
             front += struct.pack("<QQQQ", i << 20 | 0x2804, first + len(body), len(parts[i]), len(parts[i]))
             body += parts[i]
         path.write_bytes(bytes(front) + bytes(head) + body)
         return
-    path.write_bytes(bytes(head).ljust(off, b"\0") + code + bytes(0x100) + lib + dyn + table)
+    path.write_bytes(bytes(head).ljust(off, b"\0") + code + bytes(0x100) + lib + dyn + table + pool)
 
 
 def run(*args):
@@ -131,7 +144,8 @@ def main():
               found == {k: h + IMAGE_BASE for k, h in natives} and not twice)
         code, text = run(game, "--out", out)
         check("clean game passes", code == 0, text)
-        check("graphics settings pass", "ok    38 graphics settings" in text, text)
+        check("graphics settings pass", "ok    39 graphics settings" in text, text)
+        check("the memory for the picture passes", "ok    the memory for the full 4K picture" in text, text)
         check("published functions pass", f"{len(KNOWN)}/{len(KNOWN)} functions are where" in text, text)
         make(game, natives, signed=True)
         code, text = run(game)
@@ -139,6 +153,8 @@ def main():
         for spoil, says in (("type", "grassLod has type 0x5"), ("name", "treeQuality isn't in"),
                             ("order", "in another order"), ("start", "WRONG the function the menu hooks"),
                             ("tail", "WRONG the room after the code"),
+                            ("pool", "game_pool_alloc isn't in the pool's table"),
+                            ("memory", "game_main_kind isn't the start of a function"),
                             ("submit", "WRONG the frame order calls sceGnmSubmitCommandBuffers")):
             make(game, natives, spoil=spoil)
             code, bad = run(game)

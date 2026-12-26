@@ -45,7 +45,9 @@ static int is_open(uint32_t pid) { return g_asked += pid == 77, g_open; }
 static uint32_t g_buttons[4], g_questions;
 static void buttons(uint32_t pid, uint32_t number) { CHECK(pid == 77 && g_questions < 4), g_buttons[g_questions++ & 3] = number; }
 static int g_in;
-static void *listening(void *arg) { return listen_core(g_in, g_path, 77, is_open, buttons), arg; }
+static int g_numbers;
+static void numbers(uint32_t pid) { g_numbers += pid == 77; }
+static void *listening(void *arg) { return listen_core(g_in, g_path, 77, is_open, buttons, numbers), arg; }
 
 int main(void)
 {
@@ -61,10 +63,11 @@ int main(void)
     CHECK(keep_setting(g_path, "light_bar=0"));
     const char *const kept = "# mine\nfps=60\n# triggers=1\ntriggers=40\nxtriggers=3\n\ngrassLod=2\nlight_bar=0\n";
     CHECK(!strcmp(file(), kept));
-    static const char *const no[] = {"fps=31", "fps=0", "fps=", "fps=600", "menu=0", "triggers", "triggers=", "triggers=x", "triggers=5x", "triggers=-1",
+    static const char *const no[] = {"fps=31", "fps=1", "stats=101", "fps=", "fps=600", "menu=0", "triggers", "triggers=", "triggers=x", "triggers=5x", "triggers=-1",
                                      "triggers=101", "triggers=99999999999999999999", "light_bar=1\nfps=30", "", "graphics=ultra"};
     for (unsigned i = 0; i < sizeof(no) / sizeof(no[0]); i++)
         CHECK(!keep_setting(g_path, no[i]) && !strcmp(file(), kept));
+    CHECK(keep_setting(g_path, "fps=0") && strstr(file(), "# mine\nfps=0\n# triggers"));
     CHECK(keep_setting(g_path, "fps=30") && strstr(file(), "# mine\nfps=30\n# triggers"));
     CHECK(keep_setting(g_path, "dualsense_buttons=0") && strstr(file(), "light_bar=0\ndualsense_buttons=0\n"));
     CHECK(!keep_setting(g_path, "dualsense_buttons=no") && !keep_setting(g_path, "dualsense_buttons="));
@@ -98,7 +101,7 @@ int main(void)
     pthread_create(&thread, NULL, listening, NULL);
     const int out = socket(AF_INET, SOCK_DGRAM, 0);
     static const char *const packets[] = {"L the core runs", "L two\nlines %s", "S triggers=60", "S fps=50", "", "L", "S ", "X what",
-                                          "Lno", "S triggers=70\nfps=60", "S options=1:2", "B 5", "B", "Bx", "B 4294967295"};
+                                          "Lno", "S triggers=70\nfps=60", "S options=1:2", "B 5", "B", "Bx", "P 1", "P", "P 2", "B 4294967295"};
     for (unsigned i = 0; i < sizeof(packets) / sizeof(packets[0]); i++)
         sendto(out, packets[i], strlen(packets[i]), 0, (struct sockaddr *)&at, sizeof(at));
     memset(big, 'y', 1500), big[0] = 'L', big[1] = ' ';
@@ -106,7 +109,7 @@ int main(void)
     usleep(200000);
     g_open = 0;
     pthread_join(thread, NULL);
-    CHECK(g_questions == 2 && g_buttons[0] == 5 && g_buttons[1] == 0xffffffffu);
+    CHECK(g_numbers == 2 && g_questions == 2 && g_buttons[0] == 5 && g_buttons[1] == 0xffffffffu);
     CHECK(g_asked == 1 && !strcmp(file(), "triggers=60\noptions=1:2\n"));
     static const char said[] = "GAME:the core runs\nGAME:two?lines %s\nWARN:couldn't keep fps=50\n"
                                "WARN:couldn't keep triggers=70?fps=60\nGAME:yyyy";

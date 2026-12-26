@@ -14,8 +14,8 @@
  * name     as in the PC version's system.xml, and the key in settings.ini
  * type     L a level (0 low, 1 medium, 2 high, 3 ultra), I a number, B on or off, F a fraction
  * quality  "quality" preset: more work for the graphics chip, little extra memory
- * ultra    "ultra" preset: also the ones that need larger buffers, which a PS4 game may not have
- *          room for
+ * ultra    "ultra" preset, what 30 fps gets: everything at its highest, also what needs larger buffers, which
+ *          room.h finds room for. A PS5 draws the full 4K picture with it in 23 to 27 of the 33 ms it has
  * KEEP     the preset leaves the game's own value
  *
  * A preset only ever raises a setting. The game picks its own values for the console and the TV first,
@@ -27,11 +27,11 @@
 #define KEEP (-1.0f)
 
 #define GFX_SETTINGS(GFX) \
-    GFX(tessellation,                        0x168, L, 0, 3, 2, 2) \
+    GFX(tessellation,                        0x168, L, 0, 3, 2, 3) \
     GFX(shadowQuality,                       0x16c, L, 0, 3, KEEP, 3) \
-    GFX(farShadowQuality,                    0x170, L, 0, 3, KEEP, 3) \
-    GFX(reflectionQuality,                   0x174, L, 0, 3, KEEP, 2) \
-    GFX(mirrorQuality,                       0x178, L, 0, 3, KEEP, 2) \
+    GFX(farShadowQuality,                    0x170, L, 0, 3, 2, 3) \
+    GFX(reflectionQuality,                   0x174, L, 0, 3, KEEP, 3) \
+    GFX(mirrorQuality,                       0x178, L, 0, 3, KEEP, 3) \
     GFX(ssao,                                0x17c, L, 0, 3, 2, 3) \
     GFX(textureQuality,                      0x180, L, 0, 3, KEEP, KEEP) \
     GFX(particleQuality,                     0x184, L, 0, 3, 2, 3) \
@@ -41,27 +41,28 @@
     GFX(taa,                                 0x19c, L, 0, 2, KEEP, KEEP) \
     GFX(shadowSoftShadows,                   0x0b0, L, 0, 3, 2, 3) \
     GFX(motionBlur,                          0x0b4, B, 0, 1, KEEP, KEEP) \
-    GFX(particleLightingQuality,             0x0bc, L, 0, 3, 1, 2) \
-    GFX(waterRefractionQuality,              0x0cc, L, 0, 3, KEEP, 2) \
-    GFX(waterReflectionQuality,              0x0d0, L, 0, 3, KEEP, 2) \
-    GFX(waterSimulationQuality,              0x0d4, I, 0, 4, KEEP, KEEP) \
-    GFX(waterLightingQuality,                0x0d8, L, 0, 3, 2, 2) \
+    GFX(particleLightingQuality,             0x0bc, L, 0, 3, 1, 3) \
+    GFX(waterRefractionQuality,              0x0cc, L, 0, 3, KEEP, 3) \
+    GFX(waterReflectionQuality,              0x0d0, L, 0, 3, KEEP, 3) \
+    GFX(waterSimulationQuality,              0x0d4, I, 0, 4, KEEP, 4) \
+    GFX(waterLightingQuality,                0x0d8, L, 0, 3, 2, 3) \
     GFX(furDisplayQuality,                   0x0dc, L, 0, 3, 2, 2) \
-    GFX(shadowGrassShadows,                  0x0e4, L, 0, 3, 1, 2) \
+    GFX(shadowGrassShadows,                  0x0e4, L, 0, 3, 1, 3) \
     GFX(shadowParticleShadows,               0x0e8, B, 0, 1, 1, 1) \
     GFX(shadowLongShadows,                   0x0ea, B, 0, 1, 1, 1) \
     GFX(worldHeightShadowQuality,            0x0ec, F, 0, 1, KEEP, KEEP) \
     GFX(directionalScreenSpaceShadowQuality, 0x0f0, F, 0, 1, KEEP, KEEP) \
-    GFX(scatteringVolumeQuality,             0x0f8, L, 0, 3, KEEP, 2) \
-    GFX(volumetricsRaymarchQuality,          0x0fc, L, 0, 3, 1, 2) \
-    GFX(volumetricsLightingQuality,          0x100, L, 0, 3, 2, 2) \
-    GFX(terrainShadowQuality,                0x108, L, 0, 3, 2, 2) \
-    GFX(decalQuality,                        0x110, L, 0, 3, 2, 2) \
+    GFX(scatteringVolumeQuality,             0x0f8, L, 0, 3, KEEP, 3) \
+    GFX(volumetricsRaymarchQuality,          0x0fc, L, 0, 3, 1, 3) \
+    GFX(volumetricsLightingQuality,          0x100, L, 0, 3, 2, 3) \
+    GFX(terrainShadowQuality,                0x108, L, 0, 3, 2, 3) \
+    GFX(decalQuality,                        0x110, L, 0, 3, 2, 3) \
     GFX(snowGlints,                          0x130, B, 0, 1, 1, 1) \
     GFX(POMQuality,                          0x134, L, 0, 3, 2, 3) \
-    GFX(lodScale,                            0x144, F, 0, 2, KEEP, KEEP) \
-    GFX(grassLod,                            0x148, F, 0, 5, 1.75f, 2.25f) \
+    GFX(lodScale,                            0x144, F, 0, 2, KEEP, 2.0f) \
+    GFX(grassLod,                            0x148, F, 0, 5, 1.75f, 3.0f) \
+    GFX(sharpenEnabled,                      0x154, B, 0, 1, KEEP, KEEP) \
     GFX(sharpenIntensity,                    0x158, F, 0, 5, KEEP, KEEP) \
-    GFX(treeQuality,                         0x15c, L, 0, 3, 2, 2) \
-    GFX(deepsurfaceQuality,                  0x160, L, 0, 3, 2, 2) \
+    GFX(treeQuality,                         0x15c, L, 0, 3, 2, 3) \
+    GFX(deepsurfaceQuality,                  0x160, L, 0, 3, 2, 3) \
     GFX(treeTessellationEnabled,             0x164, B, 0, 1, KEEP, 1)

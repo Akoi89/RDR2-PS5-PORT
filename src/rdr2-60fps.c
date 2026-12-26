@@ -30,6 +30,8 @@
  *     (0x7865e8), before the node's screen size is copied to the video mode,
  *     a cave sets it to 3840x2160 with checkerboard on; the snap to the TV's
  *     own modes (0xa2512e) is skipped. On a 4K TV this changes nothing.
+ *   - native4k=1: at 30 fps the whole 3840x2160 picture instead of checkerboard.
+ *     It needs more memory than the game has for its pictures: see room.h.
  *   - render_scale=N (N <= 10, ratios up to 1): the PC Resolution Scale on top of a
  *     4K checkerboard (e.g. 2 = 2/3, a 1440p checkerboard), set in the live
  *     settings node where the apply step copies it (0x786846).
@@ -653,9 +655,11 @@ static int wait_for_game(struct fg_info *fg, int ours, int *already_open) {
 
 /* ------------------------------------------------------------ resolution */
 
-static int g_fps = 30;       /* 30 = quality, 60 = performance */
+static int g_fps = 30;       /* 30 = quality, 60 = performance, 0 = quality without a limit */
+static int g_readout;        /* the numbers on the screen: core/readout.h's READ_* */
 static int g_fake4k = 1;     /* game believes the TV is 4K (1080p TVs) */
 static int g_scale_2160 = 0; /* PC Resolution Scale index for 4K */
+static int g_native4k = 1;   /* the full 4K picture: 0 never, 1 unless it's 60 fps, 2 always */
 
 /* The game's own graphics settings (gfx_settings.h): what to set each to. */
 enum { GFX_L, GFX_I, GFX_B, GFX_F };
@@ -676,16 +680,20 @@ static const char *const GFX_NAME[] = {"stock", "quality", "ultra"};
 
 static const char DEFAULT_SETTINGS[] =
     "# RDR2 PS5 PORT. Changes take effect the next time the game starts.\n"
-    "# fps: 30 = quality mode, 60 = performance mode\n"
+    "# fps: 30 = quality mode, 60 = performance mode, 0 = quality mode without a limit\n"
+    "# (about 40 fps, less even than 30: the TV shows 60 pictures a second)\n"
     "fps=30\n"
     "# checkerboard: 1 = 4K checkerboard on a 1080p TV too (1920x2160 rebuilt\n"
     "# to 3840x2160). A 4K TV always gets it.\n"
     "checkerboard=1\n"
+    "# native4k: 1 = the whole 3840x2160 picture in quality mode instead of checkerboard,\n"
+    "# 2 = at 60 too (it won't hold 60), 0 = never\n"
+    "native4k=1\n"
     "# render_scale: 0 = full, or a lighter picture for a steadier 60:\n"
     "#  3 = 3/4 (2880x1620), 2 = 2/3 (2560x1440), 1 = 1/2 (1920x1080)\n"
     "render_scale=0\n"
-    "# graphics: auto = quality at 30 fps and stock at 60, or pick one:\n"
-    "#  stock, quality, ultra (may need more memory than the game has)\n"
+    "# graphics: auto = quality at 60 fps and ultra otherwise, or pick one:\n"
+    "#  stock, quality, ultra (everything at its highest)\n"
     "# A setting of its own wins over the preset, with the PC version's names:\n"
     "#  shadowQuality=3   (0 low, 1 medium, 2 high, 3 ultra)\n"
     "#  anisotropicFiltering=16\n"
@@ -699,6 +707,9 @@ static const char DEFAULT_SETTINGS[] =
     "dualsense_buttons=1\n"
     "# menu: 1 = the story mode menu. Hold R3 and press Right on the D-pad.\n"
     "menu=1\n"
+    "# stats: numbers on the screen. 1 = frame rate, 2 = and where you are,\n"
+    "# 3 = frame rate, the slowest 1%, heat, clocks, fan, power and memory\n"
+    "stats=0\n"
     "# mods: 1 = use the files in the mods folder instead of the game's own\n"
     "mods=1\n"
     "# tile: 1 = the launcher wears the game's artwork and gives the game a PS5 tile of its own\n"
@@ -789,12 +800,22 @@ static void load_settings(void) {
     }
     while (f && fgets(line, sizeof(line), f)) {
         if ((v = setting(line, "fps")) >= 0) {
-            if (v == 30 || v == 60)
+            if (!v || v == 30 || v == 60)
                 g_fps = v;
             else
-                logmsg("WARN", "ignoring fps=%d (30 or 60)", v);
+                logmsg("WARN", "ignoring fps=%d (30, 60, or 0 for no limit)", v);
+        } else if ((v = setting(line, "stats")) >= 0) {
+            if (v <= 3)
+                g_readout = v;
+            else
+                logmsg("WARN", "ignoring stats=%d (0 to 3)", v);
         } else if ((v = setting(line, "checkerboard")) >= 0) {
             g_fake4k = v != 0;
+        } else if ((v = setting(line, "native4k")) >= 0) {
+            if (v <= 2)
+                g_native4k = v;
+            else
+                logmsg("WARN", "ignoring native4k=%d (0 to 2)", v);
         } else if ((v = setting(line, "render_scale")) >= 0) {
             if (v <= RES_MAX_INDEX)
                 g_scale_2160 = v;
@@ -838,7 +859,7 @@ static void load_settings(void) {
     if (f)
         fclose(f);
     if (preset < 0)
-        preset = g_fps == 30 ? GFX_QUALITY : GFX_STOCK;
+        preset = g_fps == 60 ? GFX_QUALITY : GFX_ULTRA;
     g_gfx_preset = preset;
     for (i = 0; i < GFX_COUNT; i++) {
         g_gfx_own[i] = own[i] >= 0;
@@ -872,21 +893,33 @@ static uint32_t emit_r12_set(uint8_t *out, uint32_t n, uint32_t disp, uint32_t v
     return n + 8;
 }
 
+static int res_write(uint32_t pid, uint64_t addr, const uint8_t *data, uint32_t len, const char *what);
+#include "room.h"
+
 /* The fake-4K cave, from the apply step's copy of the node's screen size
  * (r12 = the live settings node):
  *   cmp dword [r12+0x1c0], 1080; jne copy
  *   mov dword [r12+0x1bc], 3840; mov dword [r12+0x1c0], 2160
  *   mov byte [r12+0xe9], 1                         ; checkerboard on
+ *   mov dword [r12+0x1a4], 0                       ; no MSAA, as on a 4K TV
  *   copy: mov rax, [r12+0x1bc]; mov [rip -> video mode], rax   ; the original
  *   jmp resume
- * Without fake 4K only the last three. Returns its length (67, or 20). */
-static uint32_t build_fake_cave(uint64_t base, uint8_t out[RES_CAVE_ROOM]) {
+ * Without fake 4K only the last three. When the picture gets memory of its own, core/room.c does all of
+ * that and this only calls it (the code that was here follows a call, so nothing is kept in registers):
+ *   mov rdi, r12; call room_picture
+ * Returns its length (79, 20 or 28). */
+static uint32_t build_fake_cave(uint64_t base, uint8_t out[RES_CAVE_ROOM], int room) {
     static const uint8_t cmp[8] = {0x41, 0x81, 0xbc, 0x24, 0xc0, 0x01, 0x00, 0x00};
     static const uint8_t cb[9] = {0x41, 0xc6, 0x84, 0x24, 0xe9, 0x00, 0x00, 0x00, 0x01};
     static const uint8_t ld[8] = {0x49, 0x8b, 0x84, 0x24, 0xbc, 0x01, 0x00, 0x00};
     uint64_t cave = base + RES_FAKE_CAVE;
     uint32_t n = 0, jne_at;
-    if (g_fake4k) {
+    if (room) {
+        static const uint8_t mov[4] = {0x4c, 0x89, 0xe7, 0xe8};
+        memcpy(out, mov, sizeof(mov));
+        put32le(out + 4, (uint32_t)(int32_t)((base + ROOM_PICTURE) - (cave + 8)));
+        n = 8;
+    } else if (g_fake4k) {
         memcpy(out, cmp, sizeof(cmp)); /* cmp dword [r12 + 0x1c0], 1080 */
         put32le(out + 8, 1080);
         n = 12;
@@ -896,6 +929,7 @@ static uint32_t build_fake_cave(uint64_t base, uint8_t out[RES_CAVE_ROOM]) {
         n = emit_r12_set(out, n, 0x1c0, 2160);
         memcpy(out + n, cb, sizeof(cb));
         n += sizeof(cb);
+        n = emit_r12_set(out, n, 0x1a4, 0);
         out[jne_at] = (uint8_t)(n - (jne_at + 1));
     }
     memcpy(out + n, ld, sizeof(ld)); /* mov rax, [r12 + 0x1bc] */
@@ -1005,13 +1039,30 @@ struct res_site {
 
 enum { RS_SNAP, RS_FAKE, RS_SCALE, RS_COUNT }; /* also the write order */
 
-static void res_sites(struct res_site s[RS_COUNT], uint64_t base) {
+/* How much of the game's main memory the picture gets, 0 for none. render_scale makes no difference: most
+ * targets are as large as before with it. */
+static uint64_t room_bytes(int *full) {
+    static const struct { uint16_t off; uint8_t from; } LARGER[] = {{0x174, 1}, {0x178, 1}, {0x0f8, 2}, {0x0fc, 2}};
+    uint64_t larger = 0, shadows = 0;
+    unsigned i, k;
+    *full = g_native4k > (g_fps == 60);
+    for (i = 0; i < GFX_COUNT; i++) {
+        if (GFX_ROWS[i].off == 0x16c && g_gfx[i] >= 3)
+            shadows = ROOM_SHADOWS;
+        for (k = 0; k < sizeof(LARGER) / sizeof(LARGER[0]); k++)
+            if (GFX_ROWS[i].off == LARGER[k].off && g_gfx[i] >= LARGER[k].from)
+                larger = ROOM_LARGER;
+    }
+    return (*full ? ROOM_FULL : 0) + larger + shadows;
+}
+
+static void res_sites(struct res_site s[RS_COUNT], uint64_t base, int room) {
     memset(s, 0, sizeof(struct res_site) * RS_COUNT);
     s[RS_SNAP] = (struct res_site){"mode snap", RES_SNAP_RVA, RES_SNAP_LEN,
                                    RES_SNAP_CTX, g_fake4k, {0}, {0}};
     memcpy(s[RS_SNAP].want, RES_SNAP_NEW, RES_SNAP_LEN);
     s[RS_FAKE] = (struct res_site){"fake 4K", RES_FAKE_RVA, RES_FAKE_LEN,
-                                   RES_FAKE_CTX, g_fake4k || g_gfx_count, {0}, {0}};
+                                   RES_FAKE_CTX, g_fake4k || g_gfx_count || room, {0}, {0}};
     build_jmp(base + RES_FAKE_RVA,
               base + (g_gfx_count ? GFX_CAVE : RES_FAKE_CAVE), s[RS_FAKE].want,
               RES_FAKE_LEN);
@@ -1083,6 +1134,7 @@ static int res_base(uint32_t pid, uint64_t *base) {
 
 enum res { RES_OFF, RES_PATCHED, RES_ALREADY, RES_SKIPPED };
 static enum res g_res = RES_OFF;
+static int g_room; /* room.h is in the game */
 
 /* Patches the resolution, or explains in a notification why it didn't.
  * Never touches the game unless every site and the caves check out. */
@@ -1092,18 +1144,19 @@ static enum res res_patch(uint32_t pid, uint64_t *base_out) {
     uint8_t fcave[RES_CAVE_ROOM], scave[RES_CAVE_ROOM];
     char hex[RES_CAVE_ROOM * 3 + 1];
     uint32_t flen = 0, slen = 0, glen = 0, sz[6], video;
-    uint64_t base;
+    uint64_t base, bytes;
     unsigned i;
-    int all_ours = 1, all_clean = 1;
+    int all_ours = 1, all_clean = 1, full;
 
     if (res_base(pid, &base)) {
         notify("resolution: game code not found, frame rate only.");
         return RES_SKIPPED;
     }
     *base_out = base;
-    res_sites(st, base);
+    bytes = room_bytes(&full);
+    res_sites(st, base, bytes != 0);
     if (st[RS_FAKE].on)
-        flen = build_fake_cave(base, fcave);
+        flen = build_fake_cave(base, fcave, bytes != 0);
     if (st[RS_SCALE].on)
         slen = build_scale_cave(base, scave);
     if (g_gfx_count)
@@ -1138,7 +1191,10 @@ static enum res res_patch(uint32_t pid, uint64_t *base_out) {
         all_ours = 0;
     if (glen && memcmp(tail + (GFX_CAVE - RES_TAIL_RVA), gcave, glen))
         all_ours = 0;
+    if (bytes && all_ours && !all_clean && (memcmp(tail + (ROOM_CAVE - RES_TAIL_RVA), ROOM_CODE, ROOM_LEN) || room_in(pid, base) != 1))
+        all_ours = 0;
     if (!all_clean) {
+        g_room = bytes != 0;
         if (all_ours)
             return RES_ALREADY;
         notify("resolution: patched with other settings. Restart RDR2 for them; "
@@ -1159,6 +1215,12 @@ static enum res res_patch(uint32_t pid, uint64_t *base_out) {
         return RES_SKIPPED;
     }
 
+    /* the memory for the picture; without it, the picture as it was before there was room.h */
+    g_room = bytes && !room_put(pid, base, bytes, g_fake4k, full);
+    if (bytes && !g_room) {
+        res_sites(st, base, 0);
+        flen = st[RS_FAKE].on ? build_fake_cave(base, fcave, 0) : 0;
+    }
     /* caves first, then the snap, then the jumps that reach the caves */
     if (glen) {
         for (i = 0; i < GFX_COUNT; i++)
@@ -1231,8 +1293,13 @@ static void res_report(uint32_t pid, uint64_t base, char *line, size_t len) {
         notify("resolution didn't take effect (rendering %ux%u).", sz[2], sz[3]);
         return;
     }
-    snprintf(line, len, "Resolution: %ux%u%s, %ux%u frame", sz[2], sz[3],
-             sz[4] != sz[0] ? " checkerboard" : "", sz[4], sz[5]);
+    if (g_room)
+        room_report(pid, base);
+    if (sz[4] == sz[0] && sz[2] == 3840)
+        snprintf(line, len, "Resolution: 3840x2160, the full 4K picture");
+    else
+        snprintf(line, len, "Resolution: %ux%u%s, %ux%u frame", sz[2], sz[3],
+                 sz[4] != sz[0] ? " checkerboard" : "", sz[4], sz[5]);
 }
 
 /* the final notification's line about the graphics settings, "" when they're the game's own */
@@ -1319,6 +1386,20 @@ static int proc_peek(uint32_t pid, uint64_t addr, uint8_t *out, uint32_t len) {
     return mdbg_copyout((pid_t)pid, (intptr_t)addr, out, len) ? -1 : 0;
 }
 #include "pads.h"
+#include "stats.h"
+
+static uint64_t g_base; /* the game's code, while the core runs in it */
+/* "P <n>": the core wants to show how the console is doing. */
+static void stats_ask(uint32_t pid) {
+    host_stats s = stats_read();
+    room_use u;
+    if (!g_core_at)
+        return;
+    if (!room_look(pid, g_base, &u))
+        s.memory = (int)(u.lent + u.own + u.extra), s.memory_all = (int)(u.lent_all + u.own_all + u.extra);
+    if (inj_put(pid, g_core_at + CORE_TABLE + offsetof(core_host, stats), &s, sizeof(s)))
+        logmsg("WARN", "couldn't tell the core how the console is doing");
+}
 
 static int game_open(uint32_t pid) {
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)pid};
@@ -1363,15 +1444,15 @@ static void mods_run(uint32_t pid, const char *title, int already_open) {
 
 /* Puts the core in and stays to write down what it says, until the game is closed. */
 static void core_run(uint32_t pid) {
-    core_host host = {.port = LOCK_PORT, .triggers = g_triggers, .light = g_light_bar, .menu = g_menu, .buttons = g_buttons, .fps = g_fps, .report = g_report};
+    core_host host = {.port = LOCK_PORT, .triggers = g_triggers, .light = g_light_bar, .menu = g_menu, .buttons = g_buttons, .fps = g_fps, .readout = g_readout, .report = g_report};
     const char *wrong;
     uint64_t base;
     unsigned tries;
     strcpy(host.options, g_options), strcpy(host.favourites, g_favourites), strcpy(host.places, g_places);
-    if (g_menu || g_triggers || g_light_bar || g_buttons) {
-        wrong = res_base(pid, &base) ? "the game's code wasn't found" : inject(pid, base, &host, core_waiting);
+    if (g_menu || g_triggers || g_light_bar || g_buttons || g_readout) {
+        wrong = res_base(pid, &base) ? "the game's code wasn't found" : (g_base = base, inject(pid, base, &host, core_waiting));
         if (wrong)
-            logmsg("WARN", "no menu and no trigger effects: %s", wrong);
+            logmsg("WARN", "no menu, trigger effects or numbers on the screen: %s", wrong);
         else if (g_menu)
             notify("in story mode, hold R3 and press Right on the D-pad for the menu.");
     } else {
@@ -1386,7 +1467,7 @@ static void core_run(uint32_t pid) {
     if (g_list_texts && game_open(pid) && !res_base(pid, &base))
         files_texts_list(pid, base, TEXTS_PATH);
     if (g_lock >= 0)
-        listen_core(g_lock, CONF_PATH, pid, game_open, pads_ask);
+        listen_core(g_lock, CONF_PATH, pid, game_open, pads_ask, stats_ask);
     while (g_files.at && game_open(pid)) /* the mods are shown for as long as it runs */
         sleep(1);
     logmsg("INFO", "the game was closed");
@@ -1566,8 +1647,8 @@ int main(void) {
            (kernel_get_fw_version() >> 16) & 0xff);
     take_settings();
     load_settings();
-    logmsg("INFO", "settings: %d fps, checkerboard %s, render scale %s (%d), "
-           "graphics %s (%u settings changed)", g_fps, g_fake4k ? "on" : "off",
+    logmsg("INFO", "settings: %d fps%s, checkerboard %s, full 4K %s, render scale %s (%d), "
+           "graphics %s (%u settings changed)", g_fps, g_fps ? "" : " (no limit)", g_fake4k ? "on" : "off", g_native4k > (g_fps == 60) ? "on" : "off",
            RATIO_NAME[g_scale_2160], g_scale_2160, GFX_NAME[g_gfx_preset], g_gfx_count);
 
     /* 1) wait for the game */
@@ -1608,7 +1689,7 @@ int main(void) {
 
     /* 3) resolution first: it has to land before the game applies its
      * settings; whatever happens here, the 60fps patch still follows */
-    if (g_fake4k || g_scale_2160 || g_gfx_count) {
+    if (g_fake4k || g_scale_2160 || g_gfx_count || g_native4k > (g_fps == 60)) {
         if (already_open)
             notify("resolution: RDR2 was already open, it's set at startup. "
                    "Load this before starting RDR2 for 4K and graphics; frame rate only.");
@@ -1676,7 +1757,7 @@ int main(void) {
                "close the game, load this payload again, then start RDR2.%s",
                rc ? "\nThe picture can freeze at 60: see the log." : "");
     else
-        notify("performance mode, 60 fps.%s%s%s%s", res_line[0] ? "\n" : "", res_line,
+        notify("%s.%s%s%s%s", g_fps ? "performance mode, 60 fps" : "quality mode without a limit", res_line[0] ? "\n" : "", res_line,
                gfx_line(res), rc ? "\nThe picture can freeze at 60: see the log." : "");
     core_run(fg.pid);
     return finish(EXIT_OK);

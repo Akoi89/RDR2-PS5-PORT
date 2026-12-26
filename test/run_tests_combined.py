@@ -156,43 +156,131 @@ def changed(con):
 def untouched(con):
     """every byte of the node outside our table is as the fake game had it"""
     ours = {o + i for o, t in ROWS.values() for i in range(1 if t == "B" else 4)}
-    known = {0xe9} | set(range(0x13c, 0x140)) | set(range(0x1bc, 0x1c4))
+    known = {0xe9} | set(range(0x13c, 0x140)) | set(range(0x1a4, 0x1a8)) | set(range(0x1bc, 0x1c4))
     b = con.get(rs.NODE, 0x1000)
     return not [i for i in range(0x1000) if b[i] and i not in ours | known]
+
+
+ROOM_WRITES = [hex(rs.ROOM_CAVE), hex(rs.ROOM_STATE)] + [hex(rs.ROOM_TABLE + e) for e in (0x58, 0x30, 0x20)]
+
+
+def msaa(con):
+    return rs.u32(con.get(rs.NODE + 0x1a4, 4))
+
+
+def room(con):
+    """(MB asked for, fake 4K, the full picture)"""
+    want, fake, full = struct.unpack("<QII", con.get(rs.ROOM_STATE, 16))
+    return want >> 20, fake, full
 
 
 def main():
     tmp = tempfile.mkdtemp(prefix="rdr2-combined-test-")
     exe = build(tmp)
 
-    scenario("no settings yet: written, quality mode at 30 with 4K checkerboard")
+    scenario("no settings yet: written, quality mode at 30 with the full 4K picture")
     con = Console(tmp, [NO_GAME, RDR2])
     rc, toasts, log = run(exe, tmp, con, settings=None)
     check("exit 0", rc == 0, rc)
     conf = open(os.path.join(tmp, "out", "settings.ini")).read()
     check("settings.ini has every key", all(f"\n{k}\n" in conf for k in
-          ("fps=30", "checkerboard=1", "render_scale=0", "graphics=auto")), conf)
+          ("fps=30", "checkerboard=1", "native4k=1", "render_scale=0", "graphics=auto", "stats=0")), conf)
     check("fake game ran clean", not con.errors, con.errors)
     check("frame rate not touched", hex(FPS) not in addrs(con), addrs(con))
     check("frame order is in: the menu can switch to 60", con.called() == ORDER_CAVE, log)
-    check("toast", has(toasts, "quality mode, 30 fps.\nResolution: 1920x2160 "
-                       "checkerboard, 3840x2160 frame\nGraphics: quality, "), toasts)
-    check("quality preset is in the game's settings", node(con, "treeQuality") == 2 and
-          node(con, "anisotropicFiltering") == 16 and node(con, "grassLod") == 1.75 and
-          node(con, "shadowLongShadows") == 1, con.get(rs.NODE + 0xa8, 0x110).hex())
-    check("what needs more memory is left alone", all(node(con, k) == 0 for k in
-          ("shadowQuality", "reflectionQuality", "textureQuality")))
+    check("toast", has(toasts, "quality mode, 30 fps.\nResolution: 3840x2160, the full 4K picture\n"
+                       "Graphics: ultra, "), toasts)
+    check("3840x2160, not checkerboard, no MSAA", con.sizes() == (3840, 2160) * 3 and
+          con.get(rs.NODE + 0xe9, 1) == b"\0" and msaa(con) == 0, con.sizes())
+    check("896 MB asked for", room(con) == (896, 1, 1), room(con))
+    check("the pool's three functions are ours", [struct.unpack("<Q", con.get(rs.ROOM_TABLE + e, 8))[0] - rs.ROOM_CAVE
+          < len(rs.ROOM_CODE) for e in rs.ROOM_ENTRIES] == [True] * 3)
+    check("logged", "full 4K on" in log and "picture memory: 0 of 896 MB used, 0 of the game's own 1291 MB, and 0 MB in 0 pieces" in log, log)
+    check("ultra preset is in the game's settings", node(con, "treeQuality") == 3 and
+          node(con, "anisotropicFiltering") == 16 and node(con, "grassLod") == 3 and node(con, "lodScale") == 2 and
+          node(con, "shadowLongShadows") == 1 and node(con, "shadowQuality") == 3, con.get(rs.NODE + 0xa8, 0x110).hex())
+    check("what the game has at its highest is left alone", node(con, "textureQuality") == 0 and node(con, "taa") == 0)
     check("nothing else in the node changed", untouched(con), changed(con))
-    check("writes: graphics cave first, one jump into the game's code",
-          addrs(con) == [hex(rs.GFX_CAVE), hex(rs.FAKE_CAVE), hex(rs.SNAP), hex(rs.FAKE)],
+    check("writes: the picture's memory, then the graphics cave, one jump into the game's code last",
+          addrs(con) == ROOM_WRITES + [hex(rs.GFX_CAVE), hex(rs.FAKE_CAVE), hex(rs.SNAP), hex(rs.FAKE)],
           addrs(con))
 
-    scenario("graphics=auto at 60: the game's own settings")
+    scenario("the full 4K picture on a 4K TV, and where it isn't for")
+    for title, conf, tv, sizes, want in (
+            ("a 4K TV", "fps=30\n", (3840, 2160), (3840, 2160) * 3, (896, 1, 1)),
+            ("a 4K TV, checkerboard=0", "fps=30\ncheckerboard=0\n", (3840, 2160), (3840, 2160) * 3, (896, 0, 1)),
+            ("a 1080p TV, checkerboard=0", "fps=30\ncheckerboard=0\n", (1920, 1080), (1920, 1080) * 3, (896, 0, 1)),
+            ("native4k=0", "fps=30\nnative4k=0\ngraphics=quality\n", (1920, 1080), (1920, 2160, 1920, 2160, 3840, 2160), (0, 0, 0)),
+            ("no limit", "fps=0\n", (3840, 2160), (3840, 2160) * 3, (896, 1, 1)),
+            ("60 fps", "fps=60\n", (1920, 1080), (1920, 2160, 1920, 2160, 3840, 2160), (0, 0, 0)),
+            ("native4k=2 at 60", "fps=60\nnative4k=2\n", (1920, 1080), (3840, 2160) * 3, (512, 1, 1)),
+            ("native4k=1 at 30, render_scale=5", "fps=30\nrender_scale=5\n", (3840, 2160),
+             (3840, 2160, 3200, 1800, 3840, 2160), (896, 1, 1)),
+            ("quality", "fps=30\ngraphics=quality\n", (3840, 2160), (3840, 2160) * 3, (512, 1, 1)),
+            ("ultra with checkerboard", "fps=60\ngraphics=ultra\n", (3840, 2160),
+             (1920, 2160, 1920, 2160, 3840, 2160), (384, 1, 0)),
+            ("larger shadows of the player's own", "fps=30\ngraphics=quality\nshadowQuality=3\n", (3840, 2160), (3840, 2160) * 3, (832, 1, 1)),
+            ("larger reflections of the player's own", "fps=30\ngraphics=quality\nreflectionQuality=1\n", (3840, 2160),
+             (3840, 2160) * 3, (576, 1, 1))):
+        con = Console(tmp, [NO_GAME, RDR2], mode=tv)
+        rc, toasts, log = run(exe, tmp, con, settings=conf)
+        check(f"{title}: exit 0, ran clean", rc == 0 and not con.errors, con.errors)
+        check(f"{title}: {sizes[2]}x{sizes[3]} for {sizes[4]}x{sizes[5]}", con.sizes() == sizes, con.sizes())
+        check(f"{title}: memory asked for", room(con) == want, room(con))
+        check(f"{title}: MSAA only on a TV that stays 1080p", msaa(con) == (2 if sizes[5] == 1080 else 0), msaa(con))
+        if not want[0]:
+            check(f"{title}: the pool is left alone", not set(ROOM_WRITES) & set(addrs(con)), addrs(con))
+
+    scenario("no memory for the full picture: checkerboard, and the log says why")
+    con = Console(tmp, [NO_GAME, RDR2], main_memory=False)
+    rc, toasts, log = run(exe, tmp, con, settings="fps=30\n")
+    check("exit 0, ran clean", rc == 0 and not con.errors, con.errors)
+    check("checkerboard", con.sizes() == (1920, 2160, 1920, 2160, 3840, 2160), con.sizes())
+    check("said", has(toasts, "Resolution: 1920x2160 checkerboard, 3840x2160 frame") and
+          "the game's main memory had no room" in log, log)
+
+    scenario("the game's pool isn't as expected: left alone, checkerboard")
+    for title, junk in (("other functions in its table", rs.ROOM_TABLE + 0x31), ("its data goes on there", rs.ROOM_STATE + 0x100)):
+        con = Console(tmp, [NO_GAME, RDR2], room_junk=junk)
+        rc, toasts, log = run(exe, tmp, con, settings="fps=30\n")
+        check(f"{title}: exit 0, ran clean", rc == 0 and not con.errors, con.errors)
+        check(f"{title}: nothing written there", not set(ROOM_WRITES) & set(addrs(con)), addrs(con))
+        check(f"{title}: checkerboard, and the graphics", con.sizes() == (1920, 2160, 1920, 2160, 3840, 2160) and
+              node(con, "anisotropicFiltering") == 16, con.sizes())
+        check(f"{title}: said", "picture memory: the game's own isn't as expected" in log, log)
+
+    scenario("the full 4K picture, loaded again in the same session")
+    con = Console(tmp, [NO_GAME, RDR2])
+    run(exe, tmp, con, settings="fps=30\n")
+    saved = {a: con.get(a, n) for a, n in ((rs.TAIL, 0x4000), (rs.FAKE, 15), (rs.SNAP, 2), (ORDER, 5), (rs.SIZES, 24),
+                                           (rs.VIDEO, 8), (rs.ROOM_STATE, 0x128), (rs.ROOM_TABLE, 0x60))}
+    con = Console(tmp, [NO_GAME, RDR2], t_apply=None, t_sizing=None)
+    for a, b in saved.items():
+        con._put(a, b)
+    rc, toasts, log = run(exe, tmp, con, settings="fps=30\n", keep=True)
+    check("exit 0, nothing written", rc == 0 and not con.writes, addrs(con))
+    check("known again", has(toasts, "Resolution: 3840x2160, the full 4K picture"), toasts)
+
+    scenario("graphics=auto at 60: quality; stock: the game's own settings")
     con = Console(tmp, [NO_GAME, RDR2])
     rc, toasts, log = run(exe, tmp, con, settings="fps=60\n")
+    check("exit 0, ran clean", rc == 0 and not con.errors, con.errors)
+    check("quality, on the checkerboard", node(con, "tessellation") == 2 and node(con, "shadowQuality") == 0 and
+          has(toasts, "performance mode, 60 fps.\nResolution: 1920x2160 checkerboard, 3840x2160 frame\nGraphics: quality, "), toasts)
+    con = Console(tmp, [NO_GAME, RDR2])
+    rc, toasts, log = run(exe, tmp, con, settings="fps=60\ngraphics=stock\n")
     check("exit 0", rc == 0, rc)
     check("no graphics cave", hex(rs.GFX_CAVE) not in addrs(con), addrs(con))
     check("no graphics line", not has(toasts, "Graphics:"), toasts)
+
+    scenario("fps=0: quality mode without a limit")
+    con = Console(tmp, [NO_GAME, RDR2])
+    rc, toasts, log = run(exe, tmp, con, settings="fps=0\nstats=9\n")
+    check("exit 0, ran clean", rc == 0 and not con.errors, con.errors)
+    check("the 30 fps limit is off", hex(FPS) in addrs(con), addrs(con))
+    check("ultra, and all of 3840x2160", con.sizes() == (3840, 2160) * 3 and node(con, "shadowQuality") == 3, con.sizes())
+    check("toast", has(toasts, "quality mode without a limit.\nResolution: 3840x2160, the full 4K picture\nGraphics: ultra, "), toasts)
+    check("logged", "settings: 0 fps (no limit)" in log and "ignoring stats=9" in log, log)
 
     scenario("graphics=ultra, two settings of the player's own")
     con = Console(tmp, [NO_GAME, RDR2])
@@ -203,21 +291,22 @@ def main():
     check("their values win", node(con, "shadowQuality") == 1 and
           node(con, "sharpenIntensity") == 2.5, node(con, "shadowQuality"))
     check("the rest is the preset", node(con, "farShadowQuality") == 3 and
-          node(con, "reflectionQuality") == 2 and node(con, "grassLod") == 2.25)
+          node(con, "reflectionQuality") == 3 and node(con, "grassLod") == 3)
     check("nothing else in the node changed", untouched(con), changed(con))
-    check("sizes still 4K checkerboard",
-          con.sizes() == (1920, 2160, 1920, 2160, 3840, 2160), con.sizes())
+    check("sizes are the full 4K", con.sizes() == (3840, 2160) * 3, con.sizes())
 
     scenario("a preset never lowers what the game has picked itself")
     for preset, higher in (("quality", {"shadowGrassShadows": 1, "shadowLongShadows": 1, "terrainShadowQuality": 2,
                                         "volumetricsLightingQuality": 2, "ssao": 2, "ambientLightingQuality": 2,
-                                        "anisotropicFiltering": 16, "grassLod": 1.75}),
-                           ("ultra", {"shadowGrassShadows": 2, "shadowLongShadows": 1, "terrainShadowQuality": 2,
-                                      "volumetricsLightingQuality": 2, "ssao": 3, "ambientLightingQuality": 3,
-                                      "anisotropicFiltering": 16, "grassLod": 2.25, "shadowQuality": 3,
-                                      "farShadowQuality": 3, "reflectionQuality": 2, "mirrorQuality": 2,
-                                      "particleQuality": 3, "scatteringVolumeQuality": 2,
-                                      "volumetricsRaymarchQuality": 2})):
+                                        "farShadowQuality": 2, "anisotropicFiltering": 16, "grassLod": 1.75}),
+                           ("ultra", {n: 3 for n in ROWS if n in """tessellation shadowQuality farShadowQuality
+                                       reflectionQuality mirrorQuality ssao particleQuality ambientLightingQuality
+                                       particleLightingQuality waterRefractionQuality waterReflectionQuality
+                                       waterLightingQuality shadowGrassShadows scatteringVolumeQuality
+                                       volumetricsRaymarchQuality volumetricsLightingQuality terrainShadowQuality
+                                       decalQuality treeQuality grassLod""".split()}
+                            | {"shadowLongShadows": 1, "anisotropicFiltering": 16, "lodScale": 2,
+                               "waterSimulationQuality": 4})):
         con = Console(tmp, [NO_GAME, RDR2])
         as_on_a_pro(con)
         rc, toasts, log = run(exe, tmp, con, settings=f"fps=30\ngraphics={preset}\n")
@@ -245,7 +334,7 @@ def main():
 
     scenario("settings that make no sense are ignored")
     con = Console(tmp, [NO_GAME, RDR2])
-    rc, toasts, log = run(exe, tmp, con, settings="fps=60\ncheckerboard=0\ngraphics=best\n"
+    rc, toasts, log = run(exe, tmp, con, settings="fps=60\ncheckerboard=0\ngraphics=stock\ngraphics=best\n"
                           "shadowQuality=9\ntreeQuality=1.5\ngrassLod=lots\nmsaa=8\n")
     check("exit 0", rc == 0, rc)
     check("only the 60fps write", addrs(con) == [hex(FPS)], addrs(con))
@@ -266,7 +355,7 @@ def main():
     check("final toast: 60fps + resolution",
           has(toasts, "performance mode, 60 fps.\n"
                       "Resolution: 1920x2160 checkerboard, 3840x2160 frame"), toasts)
-    check("settings logged", "60 fps, checkerboard on, render scale stock (0)" in log, log)
+    check("settings logged", "60 fps, checkerboard on, full 4K off, render scale stock (0)" in log, log)
     check("frame order: its code first, then the 4 bytes of the call",
           order_addrs(con) == [hex(ORDER_CAVE), hex(ORDER + 1)] and con.called() == ORDER_CAVE and
           len(dict(con.writes)[ORDER + 1]) == 4 and len(dict(con.writes)[ORDER_CAVE]) == ORDER_LEN, order_addrs(con))
@@ -291,7 +380,7 @@ def main():
 
     scenario("checkerboard=0, render_scale=0: 60fps only")
     con = Console(tmp, [NO_GAME, RDR2])
-    rc, toasts, _ = run(exe, tmp, con, settings="fps=60\ncheckerboard=0\nrender_scale=0\n")
+    rc, toasts, _ = run(exe, tmp, con, settings="fps=60\ncheckerboard=0\nrender_scale=0\ngraphics=stock\n")
     check("exit 0", rc == 0, rc)
     check("only the 60fps write", addrs(con) == [hex(FPS)], addrs(con))
     check("no resolution line", not has(toasts, "Resolution:"), toasts)

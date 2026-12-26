@@ -85,6 +85,34 @@ def wrong_settings(game: Eboot) -> list[str]:
     return bad
 
 
+ROOM_TABLE = 0x77E87E0 + IMAGE_BASE  # the functions of the graphics chip's pool (src/room.h)
+
+
+def room_functions() -> dict[str, int]:
+    """The game's own functions that core/room.c calls."""
+    text = (ROOT / "core" / "room.ld").read_text()
+    return {n: int(a, 16) + IMAGE_BASE for n, a in re.findall(r"^(game_\w+) = (0x[0-9a-f]+);", text, re.M)}
+
+
+def wrong_memory(game: Eboot) -> list[str]:
+    calls = room_functions()
+    bad = []
+    try:
+        table = struct.unpack("<12Q", game.read(ROOM_TABLE, 96))
+        for at, name in ((0x20, "game_pool_alloc"), (0x30, "game_pool_free"), (0x58, "game_pool_size")):
+            if table[at // 8] + IMAGE_BASE != calls[name]:
+                bad.append(f"{name} isn't in the pool's table")
+        for name, library in (("game_lock", "scePthreadMutexLock"), ("game_unlock", "scePthreadMutexUnlock")):
+            if game.import_at(calls[name]) != nid(library):
+                bad.append(f"{name} isn't {library}")
+        for name in ("game_main_alloc", "game_main_free", "game_main_fits", "game_main_kind"):
+            if game.read(calls[name], 4) != b"\x55\x48\x89\xe5":
+                bad.append(f"{name} isn't the start of a function")
+    except (ValueError, struct.error) as error:
+        bad.append(str(error))
+    return bad
+
+
 def core_functions() -> list[tuple[str, int]]:
     """(name, hash) of every script function the core uses."""
     return [(n, int(h, 16)) for h, _, n, _ in LINE.findall((ROOT / "tools" / "natives.txt").read_text())]
@@ -117,6 +145,10 @@ def main() -> int:
     bad = wrong_settings(game)
     wrong += len(bad)
     print("\n".join(f"WRONG {b}" for b in bad) or f"ok    {len(graphics_settings())} graphics settings")
+
+    bad = wrong_memory(game)
+    wrong += len(bad)
+    print("\n".join(f"WRONG {b}" for b in bad) or "ok    the memory for the full 4K picture")
 
     fps = next(a for n, a, _ in known_sites(source) if n == "PATCH_CTX")
     try:

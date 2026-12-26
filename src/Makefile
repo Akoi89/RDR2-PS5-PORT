@@ -28,7 +28,11 @@ HOST_LLD ?= $(or $(wildcard $(LLVM_BIN)/ld.lld),ld.lld)
 core_image.h: $(wildcard ../core/*) ../tools/embed_core.py
 	python3 ../tools/embed_core.py $(HOST_CLANG) $(HOST_LLD) $@
 
-rdr2: core_image.h
+# the memory for the full 4K picture; kept with the source
+room_image.h: ../core/room.c ../core/room.ld
+	python3 ../tools/embed_core.py --room $(HOST_CLANG) $(HOST_LLD) $@
+
+rdr2: core_image.h room_image.h
 	$(CC) $(CFLAGS) -o "$(ELF)" rdr2-60fps.c ptwalk.c -lSceSystemService -lSceUserService
 
 send: rdr2

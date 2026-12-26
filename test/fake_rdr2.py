@@ -12,6 +12,7 @@ payload first sees it:
     node is recorded too.
 """
 import os
+import re
 import shutil
 import socket
 import struct
@@ -22,6 +23,8 @@ import threading
 import time
 
 from run_tests import ROOT, app_info, make_sfo
+
+ROOM_H = open(os.path.join(ROOT, "src", "room.h")).read() + open(os.path.join(ROOT, "src", "room_image.h")).read()
 
 PORT = 17444
 BASE = 0x400000
@@ -63,6 +66,12 @@ SNAP_CTX = bytes.fromhex(
     "50010000480f47f8e8353fe3044885c0"
     "7419c5fa6f00c5f97ec1c4e37916c001"
     "c4c17a7f8694000000eb0e418b8e9400")
+# the memory for the full 4K picture (src/room.h): its code, what it remembers, the pool's table of functions
+ROOM_CAVE, ROOM_STATE, ROOM_TABLE, ROOM_POOL, ROOM_PICTURE = (
+    BASE + int(re.search(rf"#define ROOM_{n} (0x\w+)u", ROOM_H).group(1), 0)
+    for n in ("CAVE", "STATE", "TABLE", "POOL", "PICTURE"))
+ROOM_CODE = bytes(int(b, 16) for b in re.findall(r"0x(\w\w)\b", ROOM_H[ROOM_H.index("ROOM_CODE["):]))
+ROOM_ENTRIES = {0x20: 0x537b8f0, 0x30: 0x537b970, 0x58: 0x537b9d0}  # the game's own: take, give back, how large
 NUM = [1, 2, 3, 4, 5, 7, 9, 11, 14, 29, 5, 3, 7, 2, 5]
 DEN = [2, 3, 4, 5, 6, 8, 10, 12, 15, 30, 4, 2, 4, 1, 2]
 
@@ -81,7 +90,8 @@ class FakeConsole:
     def __init__(self, tmp, fg_seq, mode=(1920, 1080), node_scale=0,
                  t_defaults=0.2, t_apply=0.4, t_sizing=0.8, ctx=SITE_CTX,
                  cond=COND_CTX, fake_ctx=FAKE_CTX, tail_junk=False, ver="01.32",
-                 zero_unmapped=False):
+                 zero_unmapped=False, main_memory=True, room_junk=None):
+        self.main_memory = main_memory  # there is some left for the picture
         self.fg_seq = list(fg_seq)
         self.mode = mode
         self.zero_unmapped = zero_unmapped  # firmware 14.x
@@ -97,12 +107,21 @@ class FakeConsole:
             FAKE - 0x100: bytearray(0x200),
             SNAP - 0x100: bytearray(0x200),
             0x95af000: bytearray(0x1000),
+            ROOM_STATE & ~0xfff: bytearray(0x1000),
+            ROOM_TABLE - 0x40: bytearray(0x200),
+            ROOM_POOL - 0x20: bytearray(0x200),
         }
+        for at, fn in ROOM_ENTRIES.items():
+            self._put(ROOM_TABLE + at, struct.pack("<Q", BASE + fn))
+        self._put(ROOM_POOL + 72, struct.pack("<Q", 1291 << 20))
+        if room_junk:
+            self._put(room_junk, b"\x01")
         self._put(SITE - 32, ctx)
         self._put(COND, cond)
         self._put(FAKE - 32, fake_ctx)
         self._put(SNAP - 32, SNAP_CTX)
-        # the live settings node: the TV's mode, checkerboard on for 4K
+        # the live settings node: the TV's mode, checkerboard on for 4K, MSAA on a 1080p TV
+        self._put(NODE + 0x1a4, struct.pack("<I", 0 if mode[1] > 2159 else 2))
         self._put(NODE + 0x1bc, struct.pack("<II", *mode))
         self._put(NODE + 0xe9, bytes([1 if mode[1] > 2159 else 0]))
         self._put(NODE + 0x13c, struct.pack("<I", node_scale))
@@ -165,7 +184,12 @@ class FakeConsole:
         r12d = lambda b: r12 + s32(b[4:8])
         for _ in range(200):
             b = self.get(addr, 13)
-            if b[:2] == b"\x8b\x05":  # mov eax, [rip+d]
+            if b[:4] == b"\x4c\x89\xe7\xe8":  # mov rdi, r12; call: the one function a cave may call
+                if addr + 8 + s32(b[4:8]) != ROOM_PICTURE:
+                    raise ValueError(f"cave calls {addr + 8 + s32(b[4:8]):#x}")
+                self.room_picture(r12)
+                addr += 8
+            elif b[:2] == b"\x8b\x05":  # mov eax, [rip+d]
                 rax = u32(self.get(addr + 6 + s32(b[2:6]), 4))
                 addr += 6
             elif b[:4] == b"\x41\x8b\x84\x24":  # mov eax, [r12+d]
@@ -213,6 +237,25 @@ class FakeConsole:
             else:
                 raise ValueError(f"unexpected cave bytes {b[:4].hex()} at {addr:#x}")
         raise ValueError("cave runs away")
+
+    def room_picture(self, node):
+        """what core/room.c does (test/core/test_room.c tests the code itself)"""
+        if self.get(ROOM_CAVE, len(ROOM_CODE)) != ROOM_CODE:
+            raise ValueError("the code for the picture's memory isn't whole")
+        want, fake, full, state = struct.unpack("<QIII", self.get(ROOM_STATE, 20))
+        if fake and u32(self.get(node + 0x1c0, 4)) == 1080:
+            self._put(node + 0x1bc, struct.pack("<II", 3840, 2160))
+            self._put(node + 0xe9, b"\x01")
+            self._put(node + 0x1a4, bytes(4))
+        if u32(self.get(node + 0x1c0, 4)) != 2160:
+            return
+        if not state:
+            state = 1 if want and self.main_memory else 2
+            self._put(ROOM_STATE + 16, struct.pack("<I", state))
+            self._put(ROOM_STATE + 0x78, struct.pack("<Q", want))
+        if state == 1 and full:
+            self._put(node + 0xe9, b"\0")
+            self._put(node + 0x1a4, bytes(4))
 
     def follow(self, site, n, orig, resume):
         """True if the site is clean; runs the cave if it's our jmp."""
