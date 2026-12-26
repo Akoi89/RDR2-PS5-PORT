@@ -4,7 +4,7 @@ FROM --platform=linux/amd64 ubuntu:24.04
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-        clang-18 lld-18 llvm-18 llvm-18-dev make wget unzip ca-certificates \
+        clang-18 lld-18 llvm-18 llvm-18-dev make python3 wget unzip ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
 # Pinned SDK release (the README uses "latest"; pinning keeps builds reproducible).

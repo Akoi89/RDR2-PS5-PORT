@@ -1,6 +1,6 @@
 # Build the PS5 payload (ps5-payload-sdk)
 #   export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
-#   make             -> "RedDead2 60FPS_v<version>.elf"
+#   make             -> rdr2-ps5-port.elf
 #   make send PS5_HOST=192.168.x.x       -> push the RDR2 one to elfldr (port 9021)
 PS5_HOST ?= ps5
 PS5_PORT ?= 9021
@@ -13,24 +13,28 @@ else
     include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 endif
 
-# PLDMGR shows the file name with "_v1.0" as a version badge and "_"/"-" as
-# spaces, so the name itself needs a real space ("_60FPS" would read as a
-# version). Make can't use names with spaces as targets, so the recipes
-# below are phony and always rebuild (it takes a second).
-TOOL_VERSION := $(shell sed -n 's/^\#define TOOL_VERSION "\(.*\)"/\1/p' rdr2-60fps.c)
-ELF := RedDead2 60FPS_v$(TOOL_VERSION).elf
+# Firmware 14.23 needs an SDK that knows it (v0.50 does not): with an older one
+# the payload ends before main, without a word in the log.
+ELF := rdr2-ps5-port.elf
 
-CFLAGS := -Wall -Wextra -Werror -Os
+CFLAGS := -Wall -Wextra -Werror -Os -I.
 
 all: rdr2
 
-rdr2:
-	$(CC) $(CFLAGS) -o "$(ELF)" rdr2-60fps.c ptwalk.c
+# the part that runs inside the game, as bytes
+LLVM_BIN := $(shell $(LLVM_CONFIG) --bindir 2>/dev/null)
+HOST_CLANG ?= $(LLVM_BIN)/clang
+HOST_LLD ?= $(or $(wildcard $(LLVM_BIN)/ld.lld),ld.lld)
+core_image.h: $(wildcard ../core/*) ../tools/embed_core.py
+	python3 ../tools/embed_core.py $(HOST_CLANG) $(HOST_LLD) $@
+
+rdr2: core_image.h
+	$(CC) $(CFLAGS) -o "$(ELF)" rdr2-60fps.c ptwalk.c -lSceSystemService -lSceUserService
 
 send: rdr2
 	$(PS5_DEPLOY) -h $(PS5_HOST) -p $(PS5_PORT) "$(ELF)"
 
 clean:
-	rm -f "$(ELF)" rdr2-60fps.elf
+	rm -f "$(ELF)" core_image.h
 
 .PHONY: all rdr2 send clean

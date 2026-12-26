@@ -1,5 +1,11 @@
-/* rdr2-60fps.c -- one-shot runtime 60fps patch for Red Dead Redemption 2
+/* rdr2-60fps.c -- RDR2 PS5 PORT's start-up patcher for Red Dead Redemption 2
  * (PS4, v1.32) on a jailbroken PS5.
+ *
+ * Modified from armanate/rdr2-60fps-runtime-patcher v2.0 (GPL-3.0), December
+ * 2026, by theghostonline: 30/60 fps setting, one settings.ini, zero-filled
+ * reads checked against the memory map (firmware 14.x), and it stops when
+ * something else has patched the game. The original description follows; its
+ * scale.txt keys fake4k and 2160p are now checkerboard and render_scale.
  *
  * Rewrite of KurohaXR's autopatch60-oneshot.c (MIT). The patch is Jao's 1.32
  * "Unlock FPS" (eboot+0x05853029: 0f 44 f0 -> 31 f6 90), which the
@@ -17,21 +23,21 @@
  *   - exits. It does not patch the kernel, touch any other process, stay
  *     resident, or change any file besides its own log and settings file.
  *
- * It also sets the render resolution,
- * from LOG_DIR/scale.txt, which it creates with fake4k=1, 2160p=0:
- *   - fake4k=1: on a 1080p TV the game believes the output is 4K and takes
+ * It also sets the render resolution, from LOG_DIR/settings.ini:
+ *   - checkerboard=1: on a 1080p TV the game believes the output is 4K and takes
  *     its own PS4 Pro 4K checkerboard path (1920x2160 rebuilt to 3840x2160);
  *     the PS5 scales the 4K frames to its 1080p output. In the apply step
  *     (0x7865e8), before the node's screen size is copied to the video mode,
  *     a cave sets it to 3840x2160 with checkerboard on; the snap to the TV's
  *     own modes (0xa2512e) is skipped. On a 4K TV this changes nothing.
- *   - 2160p=N (N <= 10, ratios up to 1): the PC Resolution Scale on top of a
+ *   - render_scale=N (N <= 10, ratios up to 1): the PC Resolution Scale on top of a
  *     4K checkerboard (e.g. 2 = 2/3, a 1440p checkerboard), set in the live
  *     settings node where the apply step copies it (0x786846).
  * Those patches have to land before the game applies its settings (about
  * 1 s after it starts), so the game must start after this payload; when it
  * doesn't, or anything doesn't match, only the 60fps patch is applied. */
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -44,10 +50,12 @@
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
+#include "gfx_settings.h"
+#include "handoff.h"
 
+#include <sys/sysctl.h>
 #ifndef HOST_TEST
 #include <sys/syscall.h>
-#include <sys/sysctl.h>
 #include <sys/user.h>
 #include "ptwalk.h"
 #endif
@@ -56,11 +64,11 @@
 #include <ps5/klog.h>
 #include <ps5/mdbg.h>
 
-#define TOOL_VERSION "2.0"
+#define TOOL_VERSION "1.0.0"
 
 /* process name shown by payload managers (PLDMGR lists processes whose name
  * ends in .elf; the kernel keeps at most 19 characters) */
-#define PROC_NAME "rdr260fps.elf"
+#define PROC_NAME "rdr2ps5port.elf"
 
 /* ---------------------------------------------------------------- config */
 
@@ -101,6 +109,8 @@ static const uint8_t PATCH_NEW[PATCH_LEN]  = {0x31, 0xf6, 0x90}; /* xor esi,esi;
 #define RES_TAIL_RVA    0x7548000u /* 0x7948000..0x794c000 must be all zero */
 #define RES_TAIL_LEN    0x4000u
 #define RES_CAVE_ROOM   128u
+#define GFX_CAVE        0x754b000u /* the graphics settings, up to the fake-4K cave */
+#define GFX_CAVE_ROOM   0xf00u
 #define RES_INDEX_RVA   0x83ec408u /* the scale index the size function reads */
 #define RES_VIDEO_RVA   0x91affa8u /* video mode: W, H (from the node) */
 #define RES_SIZES_RVA   0x83ec40cu /* base W,H; scaled W,H; final W,H */
@@ -137,16 +147,19 @@ static const uint32_t RATIO_DEN[RES_MAX_INDEX] = {2, 3, 4, 5, 6, 8, 10, 12, 15, 
 
 /* overridable only for the host-side tests in test/ */
 #ifndef LOG_DIR
-#define LOG_DIR  "/data/rdr2-60fps"
+#define LOG_DIR  "/data/rdr2-ps5-port"
 #endif
-#define LOG_PATH LOG_DIR "/rdr2-60fps.log"
-#define CONF_PATH LOG_DIR "/scale.txt"
+#define LOG_PATH LOG_DIR "/port.log"
+#define CONF_PATH LOG_DIR "/settings.ini"
+#define SESSION_PATH LOG_DIR "/session.txt" /* the game process we patched */
 
 /* where the system keeps each installed title's param.sfo */
 #ifndef APPMETA_DIR
 #define APPMETA_DIR "/system_data/priv/appmeta"
 #endif
+#ifndef LOCK_PORT
 #define LOCK_PORT 47960 /* loopback UDP port held as a single-instance lock */
+#endif
 
 #define POLL_USEC       20000u  /* fast: the resolution patch must beat startup */
 #define WAIT_POLLS      30000   /* x 20 ms = 10 min */
@@ -162,6 +175,14 @@ static const uint32_t RATIO_DEN[RES_MAX_INDEX] = {2, 3, 4, 5, 6, 8, 10, 12, 15, 
 #define RES_SIZES_POLLS 120     /* x 0.25 s = 30 s for the game to size its render */
 #endif
 #define RES_SIZES_USEC  250000u
+#define LAUNCHER_CLOSES_TRIES 150 /* x 0.2 s = 30 s */
+#define LAUNCHER_CLOSES_USEC  200000u
+#ifndef ORDER_TRIES
+#define ORDER_TRIES     25      /* x 10 ms: the game's code is there by then */
+#endif
+#ifndef LOOK_TRIES
+#define LOOK_TRIES      300     /* x 10 ms: the first look at a new game */
+#endif
 
 enum {
     EXIT_OK = 0,
@@ -173,6 +194,7 @@ enum {
     EXIT_UNEXPECTED = 6,
     EXIT_WRITE_FAIL = 7,
     EXIT_NO_PROC_LIST = 8,
+    EXIT_FOREIGN = 9, /* something else has patched the game */
 };
 
 /* --------------------------------------------------------- notifications */
@@ -183,6 +205,32 @@ typedef struct notify_request {
 } notify_request_t;
 
 int sceKernelSendNotificationRequest(int, notify_request_t *, size_t, int);
+
+/* ----------------------------------------------------------- other apps */
+
+#ifdef HOST_TEST
+int title_is_open(const char *titleid);
+int title_start(const char *titleid);
+#else
+typedef struct lnc_param {
+    uint32_t size, user, option;
+    uint64_t crash_report;
+    uint32_t check;
+} lnc_param_t;
+int sceUserServiceInitialize(void *);
+int sceUserServiceGetForegroundUser(int *);
+int sceLncUtilGetAppId(const char *titleid);
+int sceLncUtilLaunchApp(const char *titleid, const char **argv, lnc_param_t *);
+
+static int title_is_open(const char *titleid) { return sceLncUtilGetAppId(titleid) >= 0; }
+
+static int title_start(const char *titleid) {
+    lnc_param_t param = {sizeof(param), 0, 0, 0, 0};
+    sceUserServiceInitialize(NULL);
+    sceUserServiceGetForegroundUser((int *)&param.user);
+    return sceLncUtilLaunchApp(titleid, NULL, &param);
+}
+#endif
 
 /* ------------------------------------------------------------------- log */
 
@@ -214,7 +262,7 @@ static void logmsg(const char *lvl, const char *fmt, ...) {
         fflush(g_log);
         fsync(fileno(g_log));
     }
-    klog_printf("[rdr2-60fps] %s %s\n", lvl, msg);
+    klog_printf("[rdr2-ps5-port] %s %s\n", lvl, msg);
 }
 
 static void send_notification(const char *prefix, const char *fmt, va_list ap) {
@@ -227,19 +275,11 @@ static void send_notification(const char *prefix, const char *fmt, va_list ap) {
     sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
 }
 
-/* "RDR2 60fps: ..." */
+/* "RDR2 Launcher: ..." */
 static void notify(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    send_notification("RDR2 60fps: ", fmt, ap);
-    va_end(ap);
-}
-
-/* as is, no prefix */
-static void notify_plain(const char *fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
-    send_notification("", fmt, ap);
+    send_notification("RDR2 Launcher: ", fmt, ap);
     va_end(ap);
 }
 
@@ -272,9 +312,8 @@ struct fg_info {
     char app_ver[16];   /* "" when param.sfo couldn't be read */
 };
 
-static int proc_read(uint32_t pid, uint64_t addr, uint8_t *out, uint32_t len) {
-    return mdbg_copyout((pid_t)pid, (intptr_t)addr, out, len) ? -1 : 0;
-}
+#include "proc.h"
+#include "order.h"
 
 static int proc_write(uint32_t pid, uint64_t addr, const uint8_t *data,
                       uint32_t len) {
@@ -527,9 +566,59 @@ static int apply_patch(uint32_t pid, uint64_t target, unsigned *tries) {
     return -1;
 }
 
-/* Poll the running game until a supported RDR2 title shows up.
+/* Keeps the frames in order on the graphics chip (order.h): the code first, then the call to it. 0 when
+ * it's in. Without it the game runs, but can freeze at 60 fps. */
+static int order_patch(uint32_t pid) {
+    uint8_t code[ORDER_LEN], call[ORDER_CALL], cur[64], cave[ORDER_LEN];
+    uint64_t base = 0;
+    unsigned t, other = 0;
+    int found = 0;
+    order_build(code, call);
+    for (t = 0; t < ORDER_TRIES && !found && other < 6; t++) {
+        for (int k = 0; k < 2 && !found; k++) {
+            base = IMG_BASE_DEFAULT;
+            if (k && (eboot_base(pid, &base) || base == IMG_BASE_DEFAULT))
+                break;
+            if (proc_read(pid, base + ORDER_RVA - CTX_OFF, cur, 64))
+                continue;
+            found = !memcmp(cur, ORDER_CTX, CTX_OFF) &&
+                    !memcmp(cur + CTX_OFF + ORDER_CALL, ORDER_CTX + CTX_OFF + ORDER_CALL, 64 - CTX_OFF - ORDER_CALL);
+            other += !found;
+        }
+        if (!found)
+            usleep(RES_RESOLVE_USEC);
+    }
+    if (!found || proc_read(pid, base + ORDER_CAVE, cave, ORDER_LEN)) {
+        logmsg("WARN", "frame order: the game's code isn't what 1.32 has there, so 60 fps can freeze");
+        return -1;
+    }
+    if (!memcmp(cur + CTX_OFF, call, ORDER_CALL) && !memcmp(cave, code, ORDER_LEN)) {
+        logmsg("OK", "frame order: already in");
+        return 0;
+    }
+    if (memcmp(cur + CTX_OFF, ORDER_CTX + CTX_OFF, ORDER_CALL) || !all_zero(cave, ORDER_LEN)) {
+        logmsg("WARN", "frame order: something else is in its place, so 60 fps can freeze");
+        return -1;
+    }
+    /* only the distance in the call changes, in one write */
+    for (t = 0; t < WRITE_TRIES; t++) {
+        if (!proc_write(pid, base + ORDER_CAVE, code, ORDER_LEN) && !proc_read(pid, base + ORDER_CAVE, cave, ORDER_LEN) &&
+            !memcmp(cave, code, ORDER_LEN) && !proc_write(pid, base + ORDER_RVA + 1, call + 1, 4) &&
+            !proc_read(pid, base + ORDER_RVA, cur, ORDER_CALL) && !memcmp(cur, call, ORDER_CALL)) {
+            logmsg("OK", "frame order: %u bytes at 0x%llx, called from 0x%llx", ORDER_LEN,
+                   (unsigned long long)(base + ORDER_CAVE), (unsigned long long)(base + ORDER_RVA));
+            return 0;
+        }
+        usleep(RES_WRITE_USEC);
+    }
+    logmsg("WARN", "frame order: couldn't be written, so 60 fps can freeze");
+    return -1;
+}
+
+/* Poll the running game until a supported RDR2 title shows up. `ours`: we have
+ * just started it, so it is new even when it is there at the first look.
  * Returns 0 (found), 1 (timed out) or -1 (process list unavailable). */
-static int wait_for_game(struct fg_info *fg, int *already_open) {
+static int wait_for_game(struct fg_info *fg, int ours, int *already_open) {
     unsigned poll, fails = 0;
     uint32_t last_pid = 0;
     for (poll = 0; poll < WAIT_POLLS; poll++) {
@@ -542,7 +631,7 @@ static int wait_for_game(struct fg_info *fg, int *already_open) {
         }
         fails = 0;
         if (fg->pid && is_wanted_title(fg->titleid)) {
-            *already_open = (poll == 0);
+            *already_open = poll == 0 && !ours;
             read_app_ver(fg->titleid, fg->app_ver);
             return 0;
         }
@@ -553,6 +642,8 @@ static int wait_for_game(struct fg_info *fg, int *already_open) {
             notify("%s is not RDR2, still waiting", fg->titleid);
         }
         last_pid = fg->pid;
+        if (ours && poll == 1500)
+            notify("RDR2 hasn't started. Start it from the home screen");
         if (poll && poll % 1500 == 0)
             logmsg("INFO", "still waiting for RDR2 (%u s)", poll / 50);
         usleep(POLL_USEC);
@@ -562,44 +653,196 @@ static int wait_for_game(struct fg_info *fg, int *already_open) {
 
 /* ------------------------------------------------------------ resolution */
 
+static int g_fps = 30;       /* 30 = quality, 60 = performance */
 static int g_fake4k = 1;     /* game believes the TV is 4K (1080p TVs) */
 static int g_scale_2160 = 0; /* PC Resolution Scale index for 4K */
 
-/* Reads "fake4k=" and "2160p=" lines; writes the defaults if the file
- * doesn't exist yet, so there's something to edit over FTP. */
+/* The game's own graphics settings (gfx_settings.h): what to set each to. */
+enum { GFX_L, GFX_I, GFX_B, GFX_F };
+enum { GFX_STOCK, GFX_QUALITY, GFX_ULTRA };
+#define GFX_ROW(n, o, t, lo, hi, q, u) {#n, o, GFX_##t, lo, hi, {KEEP, q, u}},
+static const struct {
+    const char *name;
+    uint32_t off;
+    int type;
+    float lo, hi, preset[3];
+} GFX_ROWS[] = {GFX_SETTINGS(GFX_ROW)};
+#define GFX_COUNT (sizeof(GFX_ROWS) / sizeof(GFX_ROWS[0]))
+static float g_gfx[GFX_COUNT];
+static unsigned g_gfx_count; /* how many of them we set */
+static int g_gfx_preset;
+static const char *const GFX_NAME[] = {"stock", "quality", "ultra"};
+
+static const char DEFAULT_SETTINGS[] =
+    "# RDR2 PS5 PORT. Changes take effect the next time the game starts.\n"
+    "# fps: 30 = quality mode, 60 = performance mode\n"
+    "fps=30\n"
+    "# checkerboard: 1 = 4K checkerboard on a 1080p TV too (1920x2160 rebuilt\n"
+    "# to 3840x2160). A 4K TV always gets it.\n"
+    "checkerboard=1\n"
+    "# render_scale: 0 = full, or a lighter picture for a steadier 60:\n"
+    "#  3 = 3/4 (2880x1620), 2 = 2/3 (2560x1440), 1 = 1/2 (1920x1080)\n"
+    "render_scale=0\n"
+    "# graphics: auto = quality at 30 fps and stock at 60, or pick one:\n"
+    "#  stock, quality, ultra (may need more memory than the game has)\n"
+    "# A setting of its own wins over the preset, with the PC version's names:\n"
+    "#  shadowQuality=3   (0 low, 1 medium, 2 high, 3 ultra)\n"
+    "#  anisotropicFiltering=16\n"
+    "#  grassLod=2.25\n"
+    "graphics=auto\n"
+    "# triggers: the DualSense's adaptive triggers, 0 = off to 100\n"
+    "triggers=100\n"
+    "# light_bar: 1 = health, Dead Eye and the law on the light bar\n"
+    "light_bar=1\n"
+    "# dualsense_buttons: 1 = the game's button pictures look like a DualSense's\n"
+    "dualsense_buttons=1\n"
+    "# menu: 1 = the story mode menu. Hold R3 and press Right on the D-pad.\n"
+    "menu=1\n"
+    "# mods: 1 = use the files in the mods folder instead of the game's own\n"
+    "mods=1\n"
+    "# tile: 1 = the launcher wears the game's artwork and gives the game a PS5 tile of its own\n"
+    "tile=1\n"
+    "# words: 1 = your own words from words.txt in the game's texts, 2 = also list the game's in texts.txt\n"
+    "words=1\n";
+#include "keep.h"
+static int g_triggers = 100, g_light_bar = 1, g_menu = 1, g_buttons = 1, g_report;
+static int g_mods = 1, g_list_files; /* the player's own files; a list of what the game opens */
+static int g_words = 1, g_list_texts; /* their own words; a list of the game's */
+static char g_options[KEPT], g_favourites[KEPT], g_places[KEPT]; /* what the menu in the game kept */
+
+/* the number after "key=", or -1 when the line is another key or no number */
+static int setting(const char *line, const char *key) {
+    size_t n = strlen(key);
+    char *end;
+    long v;
+    if (strncmp(line, key, n) || line[n] != '=')
+        return -1;
+    v = strtol(line + n + 1, &end, 10);
+    if (end == line + n + 1 || v < 0 || v > 1000)
+        return -1;
+    return (int)v;
+}
+
+/* "name=value" for one of the game's own settings: 1 when it was one (used or refused) */
+static int gfx_setting(const char *line, float own[GFX_COUNT]) {
+    unsigned i;
+    for (i = 0; i < GFX_COUNT; i++) {
+        size_t n = strlen(GFX_ROWS[i].name);
+        char *end;
+        float v;
+        if (strncmp(line, GFX_ROWS[i].name, n) || line[n] != '=')
+            continue;
+        v = strtof(line + n + 1, &end);
+        if (end == line + n + 1 || !(v >= GFX_ROWS[i].lo && v <= GFX_ROWS[i].hi) ||
+            (GFX_ROWS[i].type != GFX_F && v != (float)(int)v))
+            logmsg("WARN", "ignoring %.60s (%g to %g)", GFX_ROWS[i].name,
+                   (double)GFX_ROWS[i].lo, (double)GFX_ROWS[i].hi);
+        else
+            own[i] = v;
+        return 1;
+    }
+    return 0;
+}
+
+/* Filled in by the launcher (handoff.h); volatile, or the compiler would trust
+ * the empty one it sees here. */
+static volatile handoff g_handoff = {.mark = HANDOFF_MARK};
+
+/* The launcher's settings become settings.ini: whole, or not at all. */
+static void take_settings(void) {
+    static char text[sizeof(g_handoff.settings)];
+    size_t n = 0;
+    int ok;
+    FILE *f;
+    while (n < sizeof(text) - 1 && (text[n] = g_handoff.settings[n]))
+        n++;
+    if (!n)
+        return;
+    f = fopen(CONF_PATH ".new", "w");
+    ok = f && fwrite(text, 1, n, f) == n;
+    if (f && fclose(f))
+        ok = 0;
+    if (!ok || rename(CONF_PATH ".new", CONF_PATH))
+        logmsg("WARN", "couldn't save the launcher's settings (%s)", strerror(errno));
+    else
+        logmsg("INFO", "settings from the launcher");
+}
+
+/* Reads settings.ini; writes the defaults if there is none yet, so there is
+ * something to edit. A value that makes no sense leaves the default. */
 static void load_settings(void) {
-    char line[128];
+    static char line[KEPT + 64];
+    float own[GFX_COUNT];
+    int v, preset = -1; /* -1 = auto */
+    unsigned i;
     FILE *f = fopen(CONF_PATH, "r");
+    for (i = 0; i < GFX_COUNT; i++)
+        own[i] = KEEP;
     if (!f) {
         f = fopen(CONF_PATH, "w");
         if (f) {
-            fprintf(f, "# RDR2 resolution. fake4k=1: on a 1080p TV, use the game's own\n"
-                       "# 4K checkerboard (1920x2160 -> 3840x2160, shown at 1080p).\n"
-                       "# 2160p: 0 = stock, or a lighter render for more fps headroom:\n"
-                       "#  3 = 3/4 (2880x1620), 2 = 2/3 (2560x1440), 1 = 1/2 (1920x1080)\n"
-                       "fake4k=1\n2160p=0\n");
+            fputs(DEFAULT_SETTINGS, f);
             fclose(f);
             logmsg("INFO", "wrote default settings to %s", CONF_PATH);
         }
-        return;
     }
-    while (fgets(line, sizeof(line), f)) {
-        char *eq = strchr(line, '=');
-        int v;
-        if (line[0] == '#' || !eq)
-            continue;
-        v = atoi(eq + 1);
-        if (!strncmp(line, "fake4k", 6)) {
-            g_fake4k = v != 0;
-        } else if (!strncmp(line, "2160p", 5)) {
-            if (v < 0 || v > RES_MAX_INDEX)
-                logmsg("WARN", "ignoring 2160p=%d (must be 0..%d: ratios above 1 "
-                       "corrupt the image)", v, RES_MAX_INDEX);
+    while (f && fgets(line, sizeof(line), f)) {
+        if ((v = setting(line, "fps")) >= 0) {
+            if (v == 30 || v == 60)
+                g_fps = v;
             else
+                logmsg("WARN", "ignoring fps=%d (30 or 60)", v);
+        } else if ((v = setting(line, "checkerboard")) >= 0) {
+            g_fake4k = v != 0;
+        } else if ((v = setting(line, "render_scale")) >= 0) {
+            if (v <= RES_MAX_INDEX)
                 g_scale_2160 = v;
+            else
+                logmsg("WARN", "ignoring render_scale=%d (0..%d: more than full "
+                       "size corrupts the image)", v, RES_MAX_INDEX);
+        } else if ((v = setting(line, "triggers")) >= 0) {
+            g_triggers = v > 100 ? 100 : v;
+        } else if ((v = setting(line, "light_bar")) >= 0) {
+            g_light_bar = v != 0;
+        } else if ((v = setting(line, "dualsense_buttons")) >= 0) {
+            g_buttons = v != 0;
+        } else if ((v = setting(line, "menu")) >= 0) {
+            g_menu = v != 0;
+        } else if ((v = setting(line, "report")) >= 0) {
+            g_report = v != 0;
+        } else if ((v = setting(line, "mods")) >= 0) {
+            g_mods = v != 0;
+        } else if ((v = setting(line, "list_files")) >= 0) {
+            g_list_files = v != 0;
+        } else if ((v = setting(line, "words")) >= 0) {
+            g_words = v != 0, g_list_texts = v == 2;
+        } else if (!strncmp(line, "options=", 8)) {
+            keep_code(g_options, line + 8);
+        } else if (!strncmp(line, "favourites=", 11)) {
+            keep_code(g_favourites, line + 11);
+        } else if (!strncmp(line, "places=", 7)) {
+            keep_code(g_places, line + 7);
+        } else if (!strncmp(line, "graphics=", 9)) {
+            for (v = GFX_STOCK; v <= GFX_ULTRA; v++)
+                if (!strncmp(line + 9, GFX_NAME[v], strlen(GFX_NAME[v])))
+                    break;
+            if (v <= GFX_ULTRA)
+                preset = v;
+            else if (strncmp(line + 9, "auto", 4))
+                logmsg("WARN", "graphics is auto, stock, quality or ultra");
+        } else {
+            gfx_setting(line, own);
         }
     }
-    fclose(f);
+    if (f)
+        fclose(f);
+    if (preset < 0)
+        preset = g_fps == 30 ? GFX_QUALITY : GFX_STOCK;
+    g_gfx_preset = preset;
+    for (i = 0; i < GFX_COUNT; i++) {
+        g_gfx[i] = own[i] >= 0 ? own[i] : GFX_ROWS[i].preset[preset];
+        g_gfx_count += g_gfx[i] >= 0;
+    }
 }
 
 static void put32le(uint8_t *p, uint32_t v) {
@@ -607,14 +850,6 @@ static void put32le(uint8_t *p, uint32_t v) {
     p[1] = (uint8_t)(v >> 8);
     p[2] = (uint8_t)(v >> 16);
     p[3] = (uint8_t)(v >> 24);
-}
-
-static int all_zero(const uint8_t *p, uint32_t n) {
-    uint32_t i;
-    for (i = 0; i < n; i++)
-        if (p[i])
-            return 0;
-    return 1;
 }
 
 static void hexstr(const uint8_t *p, uint32_t n, char *out, size_t outlen) {
@@ -642,23 +877,25 @@ static uint32_t emit_r12_set(uint8_t *out, uint32_t n, uint32_t disp, uint32_t v
  *   mov byte [r12+0xe9], 1                         ; checkerboard on
  *   copy: mov rax, [r12+0x1bc]; mov [rip -> video mode], rax   ; the original
  *   jmp resume
- * Returns its length (67). */
+ * Without fake 4K only the last three. Returns its length (67, or 20). */
 static uint32_t build_fake_cave(uint64_t base, uint8_t out[RES_CAVE_ROOM]) {
     static const uint8_t cmp[8] = {0x41, 0x81, 0xbc, 0x24, 0xc0, 0x01, 0x00, 0x00};
     static const uint8_t cb[9] = {0x41, 0xc6, 0x84, 0x24, 0xe9, 0x00, 0x00, 0x00, 0x01};
     static const uint8_t ld[8] = {0x49, 0x8b, 0x84, 0x24, 0xbc, 0x01, 0x00, 0x00};
     uint64_t cave = base + RES_FAKE_CAVE;
-    uint32_t n, jne_at;
-    memcpy(out, cmp, sizeof(cmp)); /* cmp dword [r12 + 0x1c0], 1080 */
-    put32le(out + 8, 1080);
-    n = 12;
-    out[n++] = 0x75; /* jne copy */
-    jne_at = n++;
-    n = emit_r12_set(out, n, 0x1bc, 3840);
-    n = emit_r12_set(out, n, 0x1c0, 2160);
-    memcpy(out + n, cb, sizeof(cb));
-    n += sizeof(cb);
-    out[jne_at] = (uint8_t)(n - (jne_at + 1));
+    uint32_t n = 0, jne_at;
+    if (g_fake4k) {
+        memcpy(out, cmp, sizeof(cmp)); /* cmp dword [r12 + 0x1c0], 1080 */
+        put32le(out + 8, 1080);
+        n = 12;
+        out[n++] = 0x75; /* jne copy */
+        jne_at = n++;
+        n = emit_r12_set(out, n, 0x1bc, 3840);
+        n = emit_r12_set(out, n, 0x1c0, 2160);
+        memcpy(out + n, cb, sizeof(cb));
+        n += sizeof(cb);
+        out[jne_at] = (uint8_t)(n - (jne_at + 1));
+    }
     memcpy(out + n, ld, sizeof(ld)); /* mov rax, [r12 + 0x1bc] */
     n += 8;
     out[n++] = 0x48; /* mov [rip + d], rax */
@@ -670,6 +907,35 @@ static uint32_t build_fake_cave(uint64_t base, uint8_t out[RES_CAVE_ROOM]) {
     put32le(out + n, (uint32_t)(int32_t)((base + RES_FAKE_RESUME) - (cave + n + 4)));
     n += 4;
     return n;
+}
+
+/* The graphics cave: each setting we change stored in the live node (r12), before the apply step
+ * reads any of them, then on to the fake-4K cave for the code that was there. */
+static uint32_t build_gfx_cave(uint64_t base, uint8_t out[GFX_CAVE_ROOM]) {
+    uint32_t n = 0, v;
+    unsigned i;
+    _Static_assert(GFX_COUNT * 12 + 5 <= GFX_CAVE_ROOM, "the graphics cave is full");
+    for (i = 0; i < GFX_COUNT; i++) {
+        if (g_gfx[i] < 0)
+            continue;
+        if (GFX_ROWS[i].type == GFX_B) { /* mov byte [r12 + disp32], imm8 */
+            static const uint8_t set[4] = {0x41, 0xc6, 0x84, 0x24};
+            memcpy(out + n, set, sizeof(set));
+            put32le(out + n + 4, GFX_ROWS[i].off);
+            out[n + 8] = g_gfx[i] > 0;
+            n += 9;
+            continue;
+        }
+        if (GFX_ROWS[i].type == GFX_F)
+            memcpy(&v, &g_gfx[i], sizeof(v));
+        else
+            v = (uint32_t)g_gfx[i];
+        n = emit_r12_set(out, n, GFX_ROWS[i].off, v);
+    }
+    out[n++] = 0xe9; /* jmp fake-4K cave */
+    put32le(out + n, (uint32_t)(int32_t)((base + RES_FAKE_CAVE) -
+                                         (base + GFX_CAVE + n + 4)));
+    return n + 4;
 }
 
 /* The scale cave, from the apply step's copy of scalingMode (r12 = the node,
@@ -729,8 +995,9 @@ static void res_sites(struct res_site s[RS_COUNT], uint64_t base) {
                                    RES_SNAP_CTX, g_fake4k, {0}, {0}};
     memcpy(s[RS_SNAP].want, RES_SNAP_NEW, RES_SNAP_LEN);
     s[RS_FAKE] = (struct res_site){"fake 4K", RES_FAKE_RVA, RES_FAKE_LEN,
-                                   RES_FAKE_CTX, g_fake4k, {0}, {0}};
-    build_jmp(base + RES_FAKE_RVA, base + RES_FAKE_CAVE, s[RS_FAKE].want,
+                                   RES_FAKE_CTX, g_fake4k || g_gfx_count, {0}, {0}};
+    build_jmp(base + RES_FAKE_RVA,
+              base + (g_gfx_count ? GFX_CAVE : RES_FAKE_CAVE), s[RS_FAKE].want,
               RES_FAKE_LEN);
     s[RS_SCALE] = (struct res_site){"scale", RES_SCALE_RVA, RES_SCALE_LEN,
                                     RES_SCALE_CTX, g_scale_2160 != 0, {0}, {0}};
@@ -748,7 +1015,7 @@ static int res_ctx_ok(const struct res_site *s) {
 /* write -> read back, a few tries */
 static int res_write(uint32_t pid, uint64_t addr, const uint8_t *data,
                      uint32_t len, const char *what) {
-    uint8_t cur[RES_CAVE_ROOM];
+    uint8_t cur[GFX_CAVE_ROOM];
     unsigned t;
     for (t = 1; t <= WRITE_TRIES; t++) {
         if (proc_write(pid, addr, data, len))
@@ -804,17 +1071,17 @@ static enum res g_res = RES_OFF;
 /* Patches the resolution, or explains in a notification why it didn't.
  * Never touches the game unless every site and the caves check out. */
 static enum res res_patch(uint32_t pid, uint64_t *base_out) {
-    static uint8_t tail[RES_TAIL_LEN];
+    static uint8_t tail[RES_TAIL_LEN], gcave[GFX_CAVE_ROOM];
     struct res_site st[RS_COUNT];
     uint8_t fcave[RES_CAVE_ROOM], scave[RES_CAVE_ROOM];
     char hex[RES_CAVE_ROOM * 3 + 1];
-    uint32_t flen = 0, slen = 0, sz[6], video;
+    uint32_t flen = 0, slen = 0, glen = 0, sz[6], video;
     uint64_t base;
     unsigned i;
     int all_ours = 1, all_clean = 1;
 
     if (res_base(pid, &base)) {
-        notify("resolution: game code not found, 60fps only.");
+        notify("resolution: game code not found, frame rate only.");
         return RES_SKIPPED;
     }
     *base_out = base;
@@ -823,15 +1090,17 @@ static enum res res_patch(uint32_t pid, uint64_t *base_out) {
         flen = build_fake_cave(base, fcave);
     if (st[RS_SCALE].on)
         slen = build_scale_cave(base, scave);
+    if (g_gfx_count)
+        glen = build_gfx_cave(base, gcave);
     if (proc_read(pid, base + RES_TAIL_RVA, tail, RES_TAIL_LEN)) {
-        notify("resolution: couldn't read the game code, 60fps only.");
+        notify("resolution: couldn't read the game code, frame rate only.");
         return RES_SKIPPED;
     }
     for (i = 0; i < RS_COUNT; i++) {
         struct res_site *s = &st[i];
         int clean, ours;
         if (proc_read(pid, base + s->rva - CTX_OFF, s->cur, 64) || !res_ctx_ok(s)) {
-            notify("resolution: game code doesn't match v1.32 (%s), 60fps only.",
+            notify("resolution: game code doesn't match v1.32 (%s), frame rate only.",
                    s->name);
             return RES_SKIPPED;
         }
@@ -840,7 +1109,7 @@ static enum res res_patch(uint32_t pid, uint64_t *base_out) {
         if (!clean && !ours) {
             hexstr(s->cur + CTX_OFF, s->len, hex, sizeof(hex));
             logmsg("WARN", "%s site: %s", s->name, hex);
-            notify("resolution: unexpected code (%s), 60fps only.", s->name);
+            notify("resolution: unexpected code (%s), frame rate only.", s->name);
             return RES_SKIPPED;
         }
         all_clean &= clean;
@@ -851,15 +1120,17 @@ static enum res res_patch(uint32_t pid, uint64_t *base_out) {
         all_ours = 0;
     if (slen && memcmp(tail + (RES_SCALE_CAVE - RES_TAIL_RVA), scave, slen))
         all_ours = 0;
+    if (glen && memcmp(tail + (GFX_CAVE - RES_TAIL_RVA), gcave, glen))
+        all_ours = 0;
     if (!all_clean) {
         if (all_ours)
             return RES_ALREADY;
         notify("resolution: patched with other settings. Restart RDR2 for them; "
-               "60fps only.");
+               "frame rate only.");
         return RES_SKIPPED;
     }
     if (!all_zero(tail, RES_TAIL_LEN)) {
-        notify("resolution: the end of the game code isn't empty, 60fps only.");
+        notify("resolution: the end of the game code isn't empty, frame rate only.");
         return RES_SKIPPED;
     }
     /* too late? the apply step writes the video mode, the size function the
@@ -868,17 +1139,26 @@ static enum res res_patch(uint32_t pid, uint64_t *base_out) {
                                                (uint8_t *)&video, 4) ||
         !all_zero((const uint8_t *)sz, sizeof(sz)) || video) {
         notify("resolution: RDR2 already set it. Load this before starting "
-               "RDR2 for 4K; 60fps only.");
+               "RDR2 for 4K; frame rate only.");
         return RES_SKIPPED;
     }
 
     /* caves first, then the snap, then the jumps that reach the caves */
+    if (glen) {
+        for (i = 0; i < GFX_COUNT; i++)
+            if (g_gfx[i] >= 0)
+                logmsg("INFO", "graphics: %s = %g", GFX_ROWS[i].name, (double)g_gfx[i]);
+        if (res_write(pid, base + GFX_CAVE, gcave, glen, "graphics cave")) {
+            notify("graphics: write failed, frame rate only.");
+            return RES_SKIPPED;
+        }
+    }
     if (flen) {
         hexstr(fcave, flen, hex, sizeof(hex));
         logmsg("INFO", "fake 4K cave %u bytes at 0x%llx: %s", flen,
                (unsigned long long)(base + RES_FAKE_CAVE), hex);
         if (res_write(pid, base + RES_FAKE_CAVE, fcave, flen, "fake 4K cave")) {
-            notify("resolution: write failed, 60fps only.");
+            notify("resolution: write failed, frame rate only.");
             return RES_SKIPPED;
         }
     }
@@ -887,7 +1167,7 @@ static enum res res_patch(uint32_t pid, uint64_t *base_out) {
         logmsg("INFO", "scale cave %u bytes at 0x%llx: %s", slen,
                (unsigned long long)(base + RES_SCALE_CAVE), hex);
         if (res_write(pid, base + RES_SCALE_CAVE, scave, slen, "scale cave")) {
-            notify("resolution: write failed, 60fps only.");
+            notify("resolution: write failed, frame rate only.");
             return RES_SKIPPED;
         }
     }
@@ -939,6 +1219,168 @@ static void res_report(uint32_t pid, uint64_t base, char *line, size_t len) {
              sz[4] != sz[0] ? " checkerboard" : "", sz[4], sz[5]);
 }
 
+/* the final notification's line about the graphics settings, "" when they're the game's own */
+static const char *gfx_line(enum res res) {
+    static char line[64];
+    line[0] = 0;
+    if (g_gfx_count && (res == RES_PATCHED || res == RES_ALREADY))
+        snprintf(line, sizeof(line), "\nGraphics: %s, %u settings", GFX_NAME[g_gfx_preset],
+                 g_gfx_count);
+    return line;
+}
+
+/* ----------------------------------------- is the game as it was shipped? */
+
+static long boot_time(void) {
+    int mib[2] = {CTL_KERN, KERN_BOOTTIME};
+    struct timeval tv = {0, 0};
+    size_t len = sizeof(tv);
+    return sysctl(mib, 2, &tv, &len, NULL, 0) ? 0 : (long)tv.tv_sec;
+}
+
+/* a game process this payload has patched before, since the console started */
+static int session_is_ours(uint32_t pid) {
+    unsigned p = 0;
+    long boot = 0;
+    int n;
+    FILE *f = fopen(SESSION_PATH, "r");
+    if (!f)
+        return 0;
+    n = fscanf(f, "%u %ld", &p, &boot);
+    fclose(f);
+    return n == 2 && p == pid && boot == boot_time();
+}
+
+static void remember_session(uint32_t pid) {
+    FILE *f = fopen(SESSION_PATH, "w");
+    if (!f)
+        return;
+    fprintf(f, "%u %ld\n", pid, boot_time());
+    fclose(f);
+}
+
+/* The first look at a game nobody should have touched yet. Says what is wrong
+ * with it, or NULL when it's clean or can't be told (the later checks decide):
+ * two patchers in one game overwrite each other's code. */
+static const char *foreign_patch(uint32_t pid) {
+    static uint8_t tail[RES_TAIL_LEN];
+    uint8_t ctx[64];
+    uint64_t base = 0;
+    unsigned t, other = 0;
+    enum site s = SITE_UNREADABLE;
+    /* The resolution patch has about a second, so this only waits for the
+     * game to be mapped: other code at the site is an answer too. */
+    for (t = 0; t < LOOK_TRIES && other < 3; t++) {
+        base = IMG_BASE_DEFAULT;
+        s = check_site(pid, base + PATCH_RVA, ctx);
+        if (s != SITE_OK && !eboot_base(pid, &base) && base != IMG_BASE_DEFAULT)
+            s = check_site(pid, base + PATCH_RVA, ctx);
+        if (s == SITE_OK)
+            break;
+        other += s == SITE_MISMATCH;
+        usleep(RES_RESOLVE_USEC);
+    }
+    if (s != SITE_OK)
+        return NULL;
+    if (!memcmp(ctx + CTX_OFF, PATCH_NEW, PATCH_LEN))
+        return "60 fps is already in it";
+    if (!proc_read(pid, base + RES_TAIL_RVA, tail, RES_TAIL_LEN) &&
+        !all_zero(tail, RES_TAIL_LEN))
+        return "a cheat or patch tool has added code";
+    return NULL;
+}
+
+/* ------------------------------------------- the part inside the game */
+
+#ifndef HOST_TEST /* test/core/test_game.c tests it */
+#include "inject.h"
+#include "files.h"
+
+static int proc_next(uint32_t pid, uint64_t from, uint64_t *start, uint64_t *len, int *flags) {
+    return ptwalk_next(pid, from, start, len, flags);
+}
+static int proc_peek(uint32_t pid, uint64_t addr, uint8_t *out, uint32_t len) {
+    return mdbg_copyout((pid_t)pid, (intptr_t)addr, out, len) ? -1 : 0;
+}
+#include "pads.h"
+
+static int game_open(uint32_t pid) {
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)pid};
+    struct kinfo_proc ki;
+    size_t size = sizeof(ki);
+    memset(&ki, 0, sizeof(ki));
+    if (sysctl(mib, 4, &ki, &size, NULL, 0))
+        return errno != ESRCH; /* can't tell: go on */
+    return size && ki.ki_pid == (int)pid && ki.ki_stat != SZOMB && !strncmp(ki.ki_comm, "eboot.bin", 9);
+}
+
+/* asked 100 times a second while no script has run yet: half an hour at most */
+static int core_waiting(uint32_t pid) {
+    static unsigned asked;
+    if (++asked % 25)
+        return 1;
+    return game_open(pid) ? asked < 180000 : -1;
+}
+
+/* asked 1000 times a second until the game opens its first file: 20 s at most */
+static int mods_waiting(uint32_t pid) {
+    static unsigned asked;
+    if (++asked % 250)
+        return 1;
+    return game_open(pid) ? asked < 20000 : -1;
+}
+/* The player's own files. The game reads some of its own once, at the start, so this can't wait. */
+static void mods_run(uint32_t pid, const char *title, int already_open) {
+    const char *wrong;
+    uint64_t base;
+    const files_want want = {title, g_mods, g_list_files, g_words, g_buttons};
+    if (!g_mods && !g_list_files && !g_words && !g_buttons)
+        return;
+    if (already_open) {
+        logmsg("WARN", "mods and words: RDR2 was already open, they are put in at its start");
+        return;
+    }
+    wrong = res_base(pid, &base) ? "the game's code wasn't found" : files_in(pid, base, &want, mods_waiting);
+    if (wrong)
+        notify("no mods and words of your own this time: %s.", wrong);
+}
+
+/* Puts the core in and stays to write down what it says, until the game is closed. */
+static void core_run(uint32_t pid) {
+    core_host host = {.port = LOCK_PORT, .triggers = g_triggers, .light = g_light_bar, .menu = g_menu, .buttons = g_buttons, .fps = g_fps, .report = g_report};
+    const char *wrong;
+    uint64_t base;
+    unsigned tries;
+    strcpy(host.options, g_options), strcpy(host.favourites, g_favourites), strcpy(host.places, g_places);
+    if (g_menu || g_triggers || g_light_bar || g_buttons) {
+        wrong = res_base(pid, &base) ? "the game's code wasn't found" : inject(pid, base, &host, core_waiting);
+        if (wrong)
+            logmsg("WARN", "no menu and no trigger effects: %s", wrong);
+        else if (g_menu)
+            notify("in story mode, hold R3 and press Right on the D-pad for the menu.");
+    } else {
+        wrong = "off";
+        for (tries = 0; g_files.at && tries < 90 && game_open(pid); tries++)
+            sleep(1); /* what the game has opened by then goes into the log */
+    }
+    if (wrong && !g_files.at)
+        return;
+    if (game_open(pid))
+        files_report(pid, FILES_LIST);
+    if (g_list_texts && game_open(pid) && !res_base(pid, &base))
+        files_texts_list(pid, base, TEXTS_PATH);
+    if (g_lock >= 0)
+        listen_core(g_lock, CONF_PATH, pid, game_open, pads_ask);
+    while (g_files.at && game_open(pid)) /* the mods are shown for as long as it runs */
+        sleep(1);
+    logmsg("INFO", "the game was closed");
+    files_hide();
+}
+#else
+static void core_run(uint32_t pid) { (void)pid; }
+static void mods_run(uint32_t pid, const char *title, int already_open) { (void)pid, (void)title, (void)already_open; }
+#endif
+
 static int finish(int code) {
     if (code != EXIT_OK && g_res == RES_PATCHED)
         notify("the resolution patch is on; restart RDR2 to undo it.");
@@ -950,6 +1392,123 @@ static int finish(int code) {
     return code;
 }
 
+/* The RDR2 that is installed, and its version; empty when there is none. */
+static const char *installed(char ver[16]) {
+    unsigned i;
+    for (i = 0; i < sizeof(TITLE_IDS) / sizeof(TITLE_IDS[0]); i++) {
+        read_app_ver(TITLE_IDS[i], ver);
+        if (ver[0])
+            return TITLE_IDS[i];
+    }
+    return "";
+}
+
+static int send_all(int fd, const char *p, size_t n) {
+    while (n) {
+        ssize_t k = send(fd, p, n, 0);
+        if (k <= 0)
+            return -1;
+        p += k;
+        n -= (size_t)k;
+    }
+    return 0;
+}
+
+/* a file and the 0 after it; one that isn't there is empty */
+static int send_file(int fd, const char *path) {
+    char buf[4096];
+    size_t n;
+    int bad = 0;
+    FILE *f = fopen(path, "r");
+    while (f && !bad && (n = fread(buf, 1, sizeof(buf), f)) > 0)
+        bad = send_all(fd, buf, n);
+    if (f)
+        fclose(f);
+    return bad || send_all(fd, "", 1);
+}
+
+#include "tile.h"
+/* The launcher in the game's artwork and the game's own PS5 tile, unless settings.ini says tile=0.
+ * `early`: only what the launcher waits for. */
+static void tile(const char *title, int early) {
+    static char ours[128];
+    char line[256], art[256];
+    int v, want = 1;
+    FILE *f = fopen(CONF_PATH, "r");
+    while (f && fgets(line, sizeof(line), f))
+        if ((v = setting(line, "tile")) >= 0)
+            want = v != 0;
+    if (f)
+        fclose(f);
+    if (!want || !launcher_dir(ours))
+        return;
+    snprintf(art, sizeof(art), TILE_ART "/%s", title);
+    if (early) {
+        pictures_make(art, ours);
+        return;
+    }
+    tile_dress(art, ours);
+    v = tile_make(art, ours);
+    if (v == TILE_MADE)
+        notify("the game now has a PS5 tile of its own. It comes to the home screen in a few seconds.");
+    else if (v == TILE_FAILED)
+        notify("the game's PS5 tile couldn't be made. Is " TILE_DIR " on a full drive?");
+}
+
+/* What the launcher shows: the game, the settings and the last log. */
+static int tell(uint16_t port) {
+    struct timeval wait = {5, 0};
+    struct sockaddr_in sa;
+    char ver[16] = "";
+    const char *title = installed(ver);
+    int bad, fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0)
+        return 1;
+    if (title[0])
+        tile(title, 1);
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(port);
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &wait, sizeof(wait));
+    bad = connect(fd, (struct sockaddr *)&sa, sizeof(sa)) ||
+          send_all(fd, title, strlen(title) + 1) || send_all(fd, ver, strlen(ver) + 1) ||
+          send_file(fd, CONF_PATH) || send_file(fd, LOG_PATH);
+    close(fd);
+    if (title[0])
+        tile(title, 0);
+    return bad != 0;
+}
+
+/* The launcher asked for the game: it can only start once the launcher is gone.
+ * 1 when this started it. */
+static int play(void) {
+    char launcher[sizeof(g_handoff.launcher)], ver[16] = "";
+    const char *title = installed(ver);
+    unsigned i;
+    int rc;
+    for (i = 0; i < sizeof(launcher) - 1; i++)
+        launcher[i] = g_handoff.launcher[i];
+    launcher[i] = 0;
+    if (!title[0]) {
+        notify("Red Dead Redemption 2 isn't installed");
+        return 0;
+    }
+    for (i = 0; launcher[0] && title_is_open(launcher); i++) {
+        if (i == LAUNCHER_CLOSES_TRIES) {
+            notify("the launcher didn't close. Start RDR2 from the home screen");
+            return 0;
+        }
+        usleep(LAUNCHER_CLOSES_USEC);
+    }
+    if (title_is_open(title))
+        return 0;
+    rc = title_start(title);
+    /* it can answer an error and still start the game: what comes to the front decides */
+    logmsg("INFO", "asked the console to start %s v%s (0x%x)", title, ver, (unsigned)rc);
+    return 1;
+}
+
 int main(void) {
     struct fg_info fg;
     uint8_t ctx[64];
@@ -958,7 +1517,7 @@ int main(void) {
     char res_line[96] = "";
     unsigned tries;
     unsigned long found_ms;
-    int already_open = 0, mismatch, rc;
+    int already_open = 0, ours = 0, mismatch, rc;
     char when[32] = "?";
     time_t now = time(NULL);
     struct tm tm;
@@ -968,26 +1527,39 @@ int main(void) {
     syscall(SYS_thr_set_name, -1, PROC_NAME); /* else it's "payload.elf" */
 #endif
 
-    /* lock before opening the log, so a second copy can't truncate it */
-    if (lock_instance()) {
+    if (g_handoff.tell_port)
+        return tell(g_handoff.tell_port);
+
+    /* lock before opening the log, so a second copy can't truncate it. The one
+     * that stayed with the last game needs a moment to see it closed. */
+    for (tries = 0; (rc = lock_instance()) && g_handoff.play && tries < 25; tries++)
+        usleep(200000);
+    if (rc) {
         notify("already running, this copy exits");
         return EXIT_ALREADY_RUNNING;
     }
     log_open();
     if (localtime_r(&now, &tm))
         strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", &tm);
-    logmsg("INFO", "rdr2-60fps v%s started %s", TOOL_VERSION, when);
+    logmsg("INFO", "RDR2 PS5 PORT v%s started %s", TOOL_VERSION, when);
+    logmsg("INFO", "built on rdr2-60fps-runtime-patcher by armanate, "
+           "rdr2-60fps-autopatch by KurohaXR and the patch by Jao");
     logmsg("INFO", "log: %s", g_log ? LOG_PATH : "(could not open)");
 
     logmsg("INFO", "console firmware %x.%02x", kernel_get_fw_version() >> 24,
            (kernel_get_fw_version() >> 16) & 0xff);
+    take_settings();
     load_settings();
-    logmsg("INFO", "resolution settings: fake 4K %s, 4K scale %s (%d)",
-           g_fake4k ? "on" : "off", RATIO_NAME[g_scale_2160], g_scale_2160);
+    logmsg("INFO", "settings: %d fps, checkerboard %s, render scale %s (%d), "
+           "graphics %s (%u settings changed)", g_fps, g_fake4k ? "on" : "off",
+           RATIO_NAME[g_scale_2160], g_scale_2160, GFX_NAME[g_gfx_preset], g_gfx_count);
 
     /* 1) wait for the game */
-    notify("ready. Start Red Dead Redemption 2 (waiting up to 10 min)");
-    rc = wait_for_game(&fg, &already_open);
+    if (g_handoff.play)
+        ours = play();
+    else
+        notify("ready. Start Red Dead Redemption 2 (waiting up to 10 min)");
+    rc = wait_for_game(&fg, ours, &already_open);
     if (rc < 0) {
         notify("couldn't list running apps. Nothing changed.");
         return finish(EXIT_NO_PROC_LIST);
@@ -1008,19 +1580,40 @@ int main(void) {
                fg.app_ver, WANT_APP_VER);
         return finish(EXIT_BAD_VERSION);
     }
-    notify("found %s v%s, patching...", fg.titleid, fg.app_ver);
+    if (!already_open && !session_is_ours(fg.pid)) {
+        const char *why = foreign_patch(fg.pid);
+        if (why) {
+            notify("this game isn't clean: %s. Nothing changed. Use the plain "
+                   "1.32 update and no other patch tool.", why);
+            return finish(EXIT_FOREIGN);
+        }
+        remember_session(fg.pid); /* before the first write */
+    }
 
     /* 3) resolution first: it has to land before the game applies its
      * settings; whatever happens here, the 60fps patch still follows */
-    if (g_fake4k || g_scale_2160) {
+    if (g_fake4k || g_scale_2160 || g_gfx_count) {
         if (already_open)
             notify("resolution: RDR2 was already open, it's set at startup. "
-                   "Load this before starting RDR2 for 4K; 60fps only.");
+                   "Load this before starting RDR2 for 4K and graphics; frame rate only.");
         else
             g_res = res = res_patch(fg.pid, &res_base_addr);
         if (res == RES_PATCHED)
             logmsg("OK", "resolution patched %lu ms after the game was found",
                    elapsed_ms() - found_ms);
+    }
+
+    if (g_fps == 30) {
+        order_patch(fg.pid); /* the menu can switch to 60 */
+        mods_run(fg.pid, fg.titleid, already_open);
+        if (res == RES_PATCHED || res == RES_ALREADY) {
+            remember_session(fg.pid);
+            res_report(fg.pid, res_base_addr, res_line, sizeof(res_line));
+        }
+        notify("quality mode, 30 fps.%s%s%s", res_line[0] ? "\n" : "", res_line,
+               gfx_line(res));
+        core_run(fg.pid);
+        return finish(EXIT_OK);
     }
 
     /* 4) locate and verify the 60fps patch site */
@@ -1052,17 +1645,23 @@ int main(void) {
         notify("write failed after %u tries. Game left as it was.", tries);
         return finish(EXIT_WRITE_FAIL);
     }
+    remember_session(fg.pid);
     logmsg("OK", "patched %lu ms after the game was found",
            elapsed_ms() - found_ms);
+
+    rc = order_patch(fg.pid);
+    mods_run(fg.pid, fg.titleid, already_open);
 
     /* 6) what resolution the game picked */
     if (res == RES_PATCHED || res == RES_ALREADY)
         res_report(fg.pid, res_base_addr, res_line, sizeof(res_line));
     if (already_open)
         notify("applied, but RDR2 was already open. If it stays at 30fps: "
-               "close the game, load this payload again, then start RDR2.");
+               "close the game, load this payload again, then start RDR2.%s",
+               rc ? "\nThe picture can freeze at 60: see the log." : "");
     else
-        notify_plain("60FPS IS ON, Enjoy.\n%s%sMade by Arman with \u2764\ufe0f",
-                     res_line, res_line[0] ? "\n" : "");
+        notify("performance mode, 60 fps.%s%s%s%s", res_line[0] ? "\n" : "", res_line,
+               gfx_line(res), rc ? "\nThe picture can freeze at 60: see the log." : "");
+    core_run(fg.pid);
     return finish(EXIT_OK);
 }

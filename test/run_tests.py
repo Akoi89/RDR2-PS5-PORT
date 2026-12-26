@@ -62,7 +62,7 @@ class FakeConsole:
     """The PS5 side of test/stub/game_stub.c: running game, memory, param.sfo."""
 
     def __init__(self, tmp, fg_seq, base=0x400000, ctx=CTX, fail_reads=0,
-                 reject_writes=False, title_off=0x10):
+                 reject_writes=False, title_off=0x10, zero_unmapped=False):
         self.fg_seq = list(fg_seq)
         self.title_off = title_off
         self.base = base
@@ -72,6 +72,7 @@ class FakeConsole:
         self.mem[0x80 - 32:0x80 + 32] = ctx
         self.fail_reads = fail_reads
         self.reject_writes = reject_writes
+        self.zero_unmapped = zero_unmapped  # firmware 14.x
         self.writes = []
         for _, tid, ver in self.fg_seq:
             if not tid:
@@ -118,7 +119,7 @@ class FakeConsole:
     def _read(self, addr, n):
         off = addr - self.mem_start
         if off < 0 or off + n > len(self.mem):
-            return None
+            return bytes(n) if self.zero_unmapped else None
         if self.fail_reads > 0:
             self.fail_reads -= 1
             return None
@@ -149,6 +150,11 @@ class FakeConsole:
                 self.mem[off:off + n] = data
                 self.writes.append((addr, data))
                 st(0)
+            elif op == b"P":
+                # pages are 16 KB; the fake game's memory is smaller than one
+                page = self.mem_start & ~0x3fff
+                last = (self.mem_start + len(self.mem) - 1) & ~0x3fff
+                c.sendall(struct.pack("<i", 5 if page <= addr <= last + 0x3fff else -1))
             elif op == b"B":
                 c.sendall(struct.pack("<Q", self.base))
         except (ConnectionError, OSError, struct.error):
@@ -163,7 +169,8 @@ def build(tmp):
         ["clang", "-Wall", "-Wextra", "-Werror", "-O1",
          "-I", os.path.join(ROOT, "test", "stub"),
          "-DHOST_TEST", f'-DLOG_DIR="{tmp}"', f"-DFAKE_PORT={PORT}",
-         f'-DAPPMETA_DIR="{tmp}/appmeta"',
+         f'-DAPPMETA_DIR="{tmp}/appmeta"', "-DLOOK_TRIES=5",
+         "-DLOCK_PORT=47961",
          os.path.join(ROOT, "src", "rdr2-60fps.c"),
          os.path.join(ROOT, "test", "stub", "notify_stub.c"),
          os.path.join(ROOT, "test", "stub", "game_stub.c"),
@@ -174,13 +181,14 @@ def build(tmp):
 def run(exe, tmp, dbg, timeout=30):
     p = subprocess.run([exe], capture_output=True, text=True, timeout=timeout)
     dbg.close()
-    with open(os.path.join(tmp, "rdr2-60fps.log")) as f:
+    with open(os.path.join(tmp, "port.log")) as f:
         log = f.read()
     toasts = [l[6:] for l in p.stdout.splitlines() if l.startswith("TOAST ")]
     return p.returncode, toasts, log
 
 
 RDR2_EU = (4242, "CUSA08519", "01.32")
+RDR2_US = (4242, "CUSA03041", "01.32")
 results = []
 
 
@@ -198,15 +206,30 @@ def main():
     exe = build(tmp)
     # these checks cover the 60fps patch alone; run_tests_combined.py covers
     # the resolution part
-    with open(os.path.join(tmp, "scale.txt"), "w") as f:
-        f.write("fake4k=0\n2160p=0\n")
+    def settings(fps=60):
+        with open(os.path.join(tmp, "settings.ini"), "w") as f:
+            f.write(f"fps={fps}\ncheckerboard=0\nrender_scale=0\n")
+
+    def new_session():
+        path = os.path.join(tmp, "session.txt")
+        if os.path.exists(path):
+            os.remove(path)
+
+    settings()
+    pre = bytearray(CTX); pre[32:35] = NEW  # 60 fps is on already
+
+    scenario("the American copy, CUSA03041 v01.32")
+    d = FakeConsole(tmp, [NO_GAME, RDR2_US])
+    rc, toasts, log = run(exe, tmp, d)
+    check("exit 0, found by its own number", rc == 0 and "RDR2 found: CUSA03041 v01.32" in log, log)
+    check("60 fps is put in at the same place", d.writes == [(0x5853029, NEW)], d.writes)
 
     scenario("CUSA08519 v01.32 starts after the payload")
     d = FakeConsole(tmp, [NO_GAME, NO_GAME, RDR2_EU])
     rc, toasts, log = run(exe, tmp, d)
     check("exit 0", rc == 0, rc)
     check("one write of 31 f6 90 at 0x5853029", d.writes == [(0x5853029, NEW)], d.writes)
-    check("'60FPS IS ON' toast, no prefix", any(t.startswith("60FPS IS ON") for t in toasts), toasts)
+    check("'performance mode' toast", any("performance mode, 60 fps" in t for t in toasts), toasts)
     check("log has firmware 13.60", "firmware 13.60" in log, log)
     check("log has version from param.sfo", "v01.32 pid 4242" in log, log)
     print("  toasts:", *toasts, sep="\n    ")
@@ -232,8 +255,49 @@ def main():
     check("nothing written", not d.writes, d.writes)
     check("mismatch toast", any("doesn't match" in t for t in toasts), toasts)
 
-    scenario("already patched (original tool reported 'not found' here)")
-    pre = bytearray(CTX); pre[32:35] = NEW
+    scenario("a fresh game that already has 60 fps: pre-patched copy or another tool")
+    new_session()
+    d = FakeConsole(tmp, [NO_GAME, RDR2_EU], ctx=bytes(pre))
+    rc, toasts, _ = run(exe, tmp, d)
+    check("exit 9", rc == 9, rc)
+    check("nothing written", not d.writes, d.writes)
+    check("'isn't clean' toast", any("isn't clean" in t for t in toasts), toasts)
+
+    scenario("the same in 30 fps mode")
+    settings(30)
+    new_session()
+    d = FakeConsole(tmp, [NO_GAME, RDR2_EU], ctx=bytes(pre))
+    rc, toasts, _ = run(exe, tmp, d)
+    check("exit 9", rc == 9, rc)
+    settings()
+
+    scenario("30 fps mode leaves the frame rate alone")
+    settings(30)
+    d = FakeConsole(tmp, [NO_GAME, RDR2_EU])
+    rc, toasts, log = run(exe, tmp, d)
+    check("exit 0", rc == 0, rc)
+    check("nothing written", not d.writes, d.writes)
+    check("'quality mode' toast", any("quality mode, 30 fps" in t for t in toasts), toasts)
+    settings()
+
+    scenario("a frame rate that isn't 30 or 60 is ignored")
+    settings(45)
+    d = FakeConsole(tmp, [NO_GAME, RDR2_EU])
+    rc, toasts, log = run(exe, tmp, d)
+    check("falls back to 30", rc == 0 and not d.writes, (rc, d.writes))
+    check("warned", "ignoring fps=45" in log, log)
+    settings()
+
+    scenario("firmware 14.x: game moved, unmapped memory reads as zeros")
+    new_session()
+    d = FakeConsole(tmp, [NO_GAME, RDR2_EU], base=0x4c9e0000, zero_unmapped=True)
+    rc, toasts, log = run(exe, tmp, d)
+    check("exit 0", rc == 0, rc)
+    check("write at the moved address", d.writes == [(0x4c9e0000 + RVA, NEW)], d.writes)
+
+    scenario("our own patch, loaded again in the same session")
+    d = FakeConsole(tmp, [NO_GAME, RDR2_EU])
+    run(exe, tmp, d)
     d = FakeConsole(tmp, [NO_GAME, RDR2_EU], ctx=bytes(pre))
     rc, toasts, _ = run(exe, tmp, d)
     check("exit 0", rc == 0, rc)
@@ -254,7 +318,8 @@ def main():
     check("write at base+RVA", d.writes == [(0x1000000 + RVA, NEW)], d.writes)
 
     scenario("game memory not readable for the first reads (still loading)")
-    d = FakeConsole(tmp, [NO_GAME, RDR2_EU], fail_reads=3)
+    new_session()
+    d = FakeConsole(tmp, [NO_GAME, RDR2_EU], fail_reads=5 + 3)  # LOOK_TRIES + 3
     rc, toasts, log = run(exe, tmp, d)
     check("exit 0 after retries", rc == 0, rc)
     check("one write", d.writes == [(0x5853029, NEW)], d.writes)
@@ -301,13 +366,13 @@ def main():
     first = subprocess.Popen([exe], stdout=subprocess.PIPE, text=True)
     time.sleep(1.5)
     second = subprocess.run([exe], capture_output=True, text=True, timeout=10)
-    log_ok = "started" in open(os.path.join(tmp, "rdr2-60fps.log")).read()
+    log_ok = "started" in open(os.path.join(tmp, "port.log")).read()
     first.kill(); first.wait(); d.close()
     check("second copy exits 1", second.returncode == 1, second.returncode)
     check("second copy didn't wipe the first one's log", log_ok)
 
     scenario("log is cleared on every start")
-    with open(os.path.join(tmp, "rdr2-60fps.log"), "a") as f:
+    with open(os.path.join(tmp, "port.log"), "a") as f:
         f.write("OLD-RUN-MARKER\n")
     d = FakeConsole(tmp, [NO_GAME, RDR2_EU])
     rc, _, log = run(exe, tmp, d)

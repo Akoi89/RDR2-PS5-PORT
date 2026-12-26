@@ -2,6 +2,12 @@
 *.elf
 *.o
 
+# the launcher's build, and what tools/get_deps.sh fetches
+launcher/build/
+
+# the core as bytes, made by src/Makefile
+src/core_image.h
+
 # Python
 __pycache__/
 *.pyc

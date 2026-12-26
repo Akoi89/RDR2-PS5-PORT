@@ -13,7 +13,8 @@
  * walk, the self-validating DMAP discovery and the write loop are theirs; the
  * only changes are using the ps5-payload-sdk kernel primitives
  * (kernel_copyin/kernel_copyout/kernel_get_proc) in place of ps5debug-NG's own
- * fast variants, and dropping its diagnostics and network plumbing.
+ * fast variants, dropping its diagnostics and network plumbing, and
+ * ptwalk_next, which is new.
  *
  * Because this file is GPL-3.0, the whole rdr2-60fps payload is distributed
  * under GPL-3.0 (see LICENSE).
@@ -166,29 +167,73 @@ static int ptw_verify_phys(uint64_t phys, const uint8_t *expected,
     return PTWALK_OK;
 }
 
-int ptwalk_write(uint32_t pid, uint64_t va, const void *src, uint64_t len) {
-    if ((int32_t)pid <= 0 || !src || len == 0 || va + len < va)
-        return PTWALK_RESOLVE_FAILED;
-    if (ptw_discover() != 1) return PTWALK_RESOLVE_FAILED;
+/* the top page table of the process, or 0 */
+static uint64_t ptw_cr3(uint32_t pid) {
+    if ((int32_t)pid <= 0 || ptw_discover() != 1) return 0;
 
     intptr_t kproc = kernel_get_proc((pid_t)pid);
-    if (!kproc) return PTWALK_RESOLVE_FAILED;
+    if (!kproc) return 0;
 
     uint64_t vmspace = 0;
     if (kernel_copyout((intptr_t)(kproc + KERNEL_OFFSET_PROC_P_VMSPACE),
                        &vmspace, 8) != 0 || !vmspace)
-        return PTWALK_RESOLVE_FAILED;
+        return 0;
 
     uint64_t pair[2];
     if (kernel_copyout((intptr_t)(vmspace + g_ptw_pmap_off), pair,
                        sizeof(pair)) != 0)
-        return PTWALK_RESOLVE_FAILED;
+        return 0;
 
     uint64_t cr3 = pair[1];
     if (cr3 == 0 || (cr3 & 0xFFF) || cr3 >= PTW_PHYS_BOUND)
+        return 0;
+    return pair[0] - cr3 == g_ptw_dmap ? cr3 : 0;
+}
+
+/* This function is ours, not ps5debug-NG's. Reads whole tables, so a gap costs next to nothing. */
+int ptwalk_next(uint32_t pid, uint64_t from, uint64_t *start, uint64_t *len, int *flags) {
+    static uint64_t tables[4][512];
+    static uint64_t at[4]; /* where each of them was read from */
+    uint64_t va = from & ~0xFFFULL, found = 0;
+    const uint64_t cr3 = ptw_cr3(pid);
+    if (!cr3) return 0;
+    memset(at, 0, sizeof(at));
+    *start = 0;
+    while (va < 1ULL << 47) {
+        uint64_t table = cr3, e = 0, size = 0;
+        for (int level = 0; level < 4; level++) {
+            size = 1ULL << (39 - level * 9);
+            if (table >= PTW_PHYS_BOUND) { e = 0; break; }
+            if (at[level] != table) {
+                if (kernel_copyout((intptr_t)(g_ptw_dmap + table), tables[level], 0x1000) != 0) return 0;
+                at[level] = table;
+            }
+            e = tables[level][va / size & 0x1FF];
+            if (!(e & PTW_PTE_PRESENT) || level == 3) break;
+            if (level && (e & PTW_PTE_PS)) break;
+            table = e & PTW_PHYS_MASK;
+        }
+        const int ok = (e & PTW_PTE_PRESENT) && (e & 4) && size < 1ULL << 39; /* 4: not only for the kernel */
+        /* the bits for write-through, uncached and the page attribute table */
+        const uint64_t odd = size == 0x1000 ? 0x98 : 0x1018;
+        const int kind = (e & 2 ? PTWALK_WRITABLE : 0) | (e & odd ? 0 : PTWALK_CACHED);
+        const uint64_t next = (va & ~(size - 1)) + size;
+        if (found && (!ok || kind != *flags || found >= 0x200000)) break;
+        if (ok) {
+            if (!found) *start = va < from ? from : va, *flags = kind;
+            found += next - (va < from ? from : va);
+        }
+        va = next;
+    }
+    *len = found;
+    return found != 0;
+}
+
+int ptwalk_write(uint32_t pid, uint64_t va, const void *src, uint64_t len) {
+    if ((int32_t)pid <= 0 || !src || len == 0 || va + len < va)
         return PTWALK_RESOLVE_FAILED;
-    if (pair[0] - cr3 != g_ptw_dmap)
-        return PTWALK_RESOLVE_FAILED;
+    const uint64_t cr3 = ptw_cr3(pid);
+    if (!cr3) return PTWALK_RESOLVE_FAILED;
 
     const uint8_t *in   = (const uint8_t *)src;
     uint64_t       done = 0;

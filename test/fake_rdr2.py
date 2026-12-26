@@ -34,7 +34,7 @@ NODE = 0x200100000
 INDEX = 0x87ec408
 SIZES = 0x87ec40c
 NO_GAME = (0, "", "")
-RDR2 = (4242, "CUSA08519", "01.32")
+RDR2 = (4242, os.environ.get("RDR2_TITLE", "CUSA08519"), "01.32")  # or the American CUSA03041
 
 SITE_CTX = bytes.fromhex(
     "e8f5190601 4183bc24a401000000 8b154e4e0c08 be01000000 0f94055acf3a09"
@@ -50,6 +50,7 @@ COND_SITE = COND + 0x2b
 FAKE = 0x7865e8
 FAKE_RESUME = 0x7865f7
 FAKE_CAVE = 0x794bf00
+GFX_CAVE = 0x794b000
 VIDEO = 0x95affa8
 FAKE_ORIG = bytes.fromhex("498b8424bc010000488905b199e208")
 FAKE_CTX = bytes.fromhex(
@@ -79,9 +80,11 @@ class FakeConsole:
 
     def __init__(self, tmp, fg_seq, mode=(1920, 1080), node_scale=0,
                  t_defaults=0.2, t_apply=0.4, t_sizing=0.8, ctx=SITE_CTX,
-                 cond=COND_CTX, fake_ctx=FAKE_CTX, tail_junk=False, ver="01.32"):
+                 cond=COND_CTX, fake_ctx=FAKE_CTX, tail_junk=False, ver="01.32",
+                 zero_unmapped=False):
         self.fg_seq = list(fg_seq)
         self.mode = mode
+        self.zero_unmapped = zero_unmapped  # firmware 14.x
         self.times = [(t_defaults, self.defaults), (t_apply, self.apply),
                       (t_sizing, self.sizing)]
         self.regions = {
@@ -111,6 +114,9 @@ class FakeConsole:
         self.applied = 0
         self.lock = threading.Lock()
         self.started = False
+        self.size_looks = 0
+        self.launcher_looks = 0  # how often the launcher is still seen open
+        self.started_titles = []
         for t, fn in self.times:
             if t == "pre":
                 fn()
@@ -157,7 +163,7 @@ class FakeConsole:
         Must end in a jmp to `resume`."""
         rax, flags = 0, None
         r12d = lambda b: r12 + s32(b[4:8])
-        for _ in range(40):
+        for _ in range(200):
             b = self.get(addr, 13)
             if b[:2] == b"\x8b\x05":  # mov eax, [rip+d]
                 rax = u32(self.get(addr + 6 + s32(b[2:6]), 4))
@@ -198,6 +204,9 @@ class FakeConsole:
                 addr += 7
             elif b[0] == 0xe9:  # jmp rel32
                 tgt = addr + 5 + s32(b[1:5])
+                if GFX_CAVE <= addr < FAKE_CAVE and tgt == FAKE_CAVE:
+                    addr = tgt  # the graphics cave goes on to the fake-4K cave
+                    continue
                 if tgt != resume:
                     raise ValueError(f"cave jumps to {tgt:#x}, not {resume:#x}")
                 return
@@ -253,6 +262,13 @@ class FakeConsole:
         for when, fn in sorted(((t, f) for t, f in self.times
                                 if isinstance(t, float)), key=lambda x: x[0]):
             time.sleep(max(0.0, t0 + when - time.monotonic()))
+            if fn == self.apply:
+                # a busy computer can hold the payload up for longer than that: the game goes on once it
+                # looks at the sizes a second time, which it does when its patches are in
+                held = time.monotonic()
+                while self.alive and self.size_looks < 2 and time.monotonic() - held < 5:
+                    time.sleep(0.01)
+                t0 += time.monotonic() - held
             with self.lock:
                 try:
                     fn()
@@ -293,9 +309,11 @@ class FakeConsole:
                 return
             pid, addr, n = struct.unpack("<IQI", self._recvn(c, 16))
             if op == b"R":
+                self.size_looks += addr == BASE + SIZES or addr == SIZES
                 with self.lock:
                     m, off = self._find(addr, n)
-                    data = None if m is None else bytes(m[off:off + n])
+                    data = bytes(m[off:off + n]) if m is not None else (
+                        bytes(n) if self.zero_unmapped else None)
                 c.sendall(struct.pack("<I", 1) if data is None
                           else struct.pack("<I", 0) + data)
             elif op == b"W":
@@ -306,8 +324,23 @@ class FakeConsole:
                         self._put(addr, data)
                         self.writes.append((addr, data))
                 c.sendall(struct.pack("<I", 0 if m is not None else 1))
+            elif op == b"P":
+                mapped = any(s & ~0x3fff <= addr < s + len(m)
+                             for s, m in self.regions.items())
+                c.sendall(struct.pack("<i", 5 if mapped else -1))
             elif op == b"B":
                 c.sendall(struct.pack("<Q", BASE))
+            elif op == b"O":  # each look brings it nearer to closing
+                if self._recvn(c, n).decode() == RDR2[1]:
+                    is_open = self.fg_seq[0] == RDR2
+                else:
+                    self.launcher_looks -= self.launcher_looks > 0
+                    is_open = self.launcher_looks > 0
+                c.sendall(struct.pack("<I", is_open))
+            elif op == b"L":
+                self.started_titles.append((self._recvn(c, n).decode(), self.launcher_looks))
+                self.fg_seq = [RDR2]
+                c.sendall(struct.pack("<I", 0x80940011))
         except (ConnectionError, OSError, struct.error):
             pass
         finally:

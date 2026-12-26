@@ -8,6 +8,7 @@ the 60fps patch site added to its memory.
     python3 test/run_tests_combined.py
 """
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -19,26 +20,46 @@ import fake_rdr2 as rs
 from run_tests import CTX as FPS_CTX, NEW as FPS_NEW, ROOT
 
 FPS = 0x5853029
+ORDER_H = open(os.path.join(ROOT, "src", "order.h")).read()
+
+
+def order_num(name):
+    return int(re.search(rf"#define {name} (0x\w+|\d+)u", ORDER_H).group(1), 0)
+
+
+ORDER, ORDER_CAVE = (rs.BASE + order_num(n) for n in ("ORDER_RVA", "ORDER_CAVE"))
+ORDER_LEN = order_num("ORDER_LEN")
+ORDER_CTX = bytes(int(b, 16) for b in re.findall(
+    r"0x(\w\w)\b", re.search(r"ORDER_CTX\[64\] = \{(.*?)\}", ORDER_H, re.S).group(1)))
 SCALE_CAVE = rs.CAVE
 NO_GAME, RDR2 = rs.NO_GAME, rs.RDR2
 
 
 class Console(rs.FakeConsole):
-    """The resolution fake game plus the 60fps site."""
+    """The resolution fake game plus the 60fps site and the call that hands a frame over."""
 
-    def __init__(self, tmp, fg_seq, fps_ctx=FPS_CTX, **kw):
+    def __init__(self, tmp, fg_seq, fps_ctx=FPS_CTX, order_ctx=ORDER_CTX, **kw):
         super().__init__(tmp, fg_seq, **kw)
         self.regions[FPS - 0x80] = bytearray(0x100)
         self._put(FPS - 32, fps_ctx)
+        self.regions[ORDER - 0x80] = bytearray(0x100)
+        self._put(ORDER - 32, order_ctx)
+
+    def called(self):
+        """where the call that hands a frame over goes"""
+        b = self.get(ORDER, 5)
+        return ORDER + 5 + rs.s32(b[1:]) if b[0] == 0xe8 else None
 
 
-def build(tmp):
+def build(tmp, lock=47962):
     exe = os.path.join(tmp, "rdr2-60fps-host")
     subprocess.run(
         ["clang", "-Wall", "-Wextra", "-Werror", "-O1",
          "-I", os.path.join(ROOT, "test", "stub"),
-         "-DHOST_TEST", f'-DLOG_DIR="{tmp}/out"', f"-DFAKE_PORT={rs.PORT}",
+         "-DHOST_TEST", "-Daccess=console_access", f'-DLOG_DIR="{tmp}/out"', f"-DFAKE_PORT={rs.PORT}",
          f'-DAPPMETA_DIR="{tmp}/appmeta"', "-DRES_SIZES_POLLS=20",
+         f'-DTILE_DIR="{tmp}/homebrew/PPSA91898"', f'-DTILE_ART="{tmp}/pictures"',
+         f'-DLAUNCHER_APP="{tmp}/app/PPSA91899"', "-DLOOK_TRIES=50", f"-DLOCK_PORT={lock}",
          os.path.join(ROOT, "src", "rdr2-60fps.c"),
          os.path.join(ROOT, "test", "stub", "notify_stub.c"),
          os.path.join(ROOT, "test", "stub", "game_stub.c"),
@@ -46,17 +67,19 @@ def build(tmp):
     return exe
 
 
-def run(exe, tmp, con, settings=None, timeout=60):
+def run(exe, tmp, con, settings="fps=60\ngraphics=stock\n", timeout=60, keep=False):
+    """settings=None: no file, so the payload writes its defaults."""
     out = os.path.join(tmp, "out")
-    shutil.rmtree(out, ignore_errors=True)
-    os.makedirs(out)
+    if not keep:
+        shutil.rmtree(out, ignore_errors=True)
+        os.makedirs(out)
     if settings is not None:
-        with open(os.path.join(out, "scale.txt"), "w") as f:
+        with open(os.path.join(out, "settings.ini"), "w") as f:
             f.write(settings)
     p = subprocess.run([exe], capture_output=True, text=True, timeout=timeout)
     time.sleep(0.05)
     con.close()
-    with open(os.path.join(out, "rdr2-60fps.log")) as f:
+    with open(os.path.join(out, "port.log")) as f:
         log = f.read()
     # whole notifications, including multi-line ones
     toasts = [t.rstrip("\n") for t in ("\n" + p.stdout).split("\nTOAST ")[1:]]
@@ -79,21 +102,121 @@ def has(toasts, s):
     return any(s in t for t in toasts)
 
 
+def is_order(addr):
+    return addr == ORDER + 1 or addr == ORDER_CAVE
+
+
 def addrs(con):
-    return [hex(a) for a, _ in con.writes]
+    """what was written, the frame order apart: it goes into every game"""
+    return [hex(a) for a, _ in con.writes if not is_order(a)]
+
+
+def order_addrs(con):
+    return [hex(a) for a, _ in con.writes if is_order(a)]
+
+
+def rows():
+    """gfx_settings.h's table: name -> (offset, type)"""
+    text = open(os.path.join(ROOT, "src", "gfx_settings.h")).read()
+    return {n: (int(o, 16), t) for n, o, t in
+            re.findall(r"GFX\((\w+),\s+(0x\w+), ([LIBF]),", text)}
+
+
+ROWS = rows()
+
+
+def node(con, name):
+    off, kind = ROWS[name]
+    if kind == "B":
+        return con.get(rs.NODE + off, 1)[0]
+    return struct.unpack("<f" if kind == "F" else "<I", con.get(rs.NODE + off, 4))[0]
+
+
+def changed(con):
+    """the graphics settings that aren't 0, as they all are in the fake game"""
+    return [n for n in ROWS if node(con, n)]
+
+
+def untouched(con):
+    """every byte of the node outside our table is as the fake game had it"""
+    ours = {o + i for o, t in ROWS.values() for i in range(1 if t == "B" else 4)}
+    known = {0xe9} | set(range(0x13c, 0x140)) | set(range(0x1bc, 0x1c4))
+    b = con.get(rs.NODE, 0x1000)
+    return not [i for i in range(0x1000) if b[i] and i not in ours | known]
 
 
 def main():
     tmp = tempfile.mkdtemp(prefix="rdr2-combined-test-")
     exe = build(tmp)
 
-    scenario("defaults: scale.txt created, 4K checkerboard + 60fps")
+    scenario("no settings yet: written, quality mode at 30 with 4K checkerboard")
+    con = Console(tmp, [NO_GAME, RDR2])
+    rc, toasts, log = run(exe, tmp, con, settings=None)
+    check("exit 0", rc == 0, rc)
+    conf = open(os.path.join(tmp, "out", "settings.ini")).read()
+    check("settings.ini has every key", all(f"\n{k}\n" in conf for k in
+          ("fps=30", "checkerboard=1", "render_scale=0", "graphics=auto")), conf)
+    check("fake game ran clean", not con.errors, con.errors)
+    check("frame rate not touched", hex(FPS) not in addrs(con), addrs(con))
+    check("frame order is in: the menu can switch to 60", con.called() == ORDER_CAVE, log)
+    check("toast", has(toasts, "quality mode, 30 fps.\nResolution: 1920x2160 "
+                       "checkerboard, 3840x2160 frame\nGraphics: quality, "), toasts)
+    check("quality preset is in the game's settings", node(con, "treeQuality") == 2 and
+          node(con, "anisotropicFiltering") == 16 and node(con, "grassLod") == 1.75 and
+          node(con, "shadowLongShadows") == 1, con.get(rs.NODE + 0xa8, 0x110).hex())
+    check("what needs more memory is left alone", all(node(con, k) == 0 for k in
+          ("shadowQuality", "reflectionQuality", "textureQuality")))
+    check("nothing else in the node changed", untouched(con), changed(con))
+    check("writes: graphics cave first, one jump into the game's code",
+          addrs(con) == [hex(rs.GFX_CAVE), hex(rs.FAKE_CAVE), hex(rs.SNAP), hex(rs.FAKE)],
+          addrs(con))
+
+    scenario("graphics=auto at 60: the game's own settings")
+    con = Console(tmp, [NO_GAME, RDR2])
+    rc, toasts, log = run(exe, tmp, con, settings="fps=60\n")
+    check("exit 0", rc == 0, rc)
+    check("no graphics cave", hex(rs.GFX_CAVE) not in addrs(con), addrs(con))
+    check("no graphics line", not has(toasts, "Graphics:"), toasts)
+
+    scenario("graphics=ultra, two settings of the player's own")
+    con = Console(tmp, [NO_GAME, RDR2])
+    rc, toasts, log = run(exe, tmp, con, settings="fps=30\ngraphics=ultra\n"
+                          "shadowQuality=1\nsharpenIntensity=2.5\n")
+    check("exit 0", rc == 0, rc)
+    check("fake game ran clean", not con.errors, con.errors)
+    check("their values win", node(con, "shadowQuality") == 1 and
+          node(con, "sharpenIntensity") == 2.5, node(con, "shadowQuality"))
+    check("the rest is the preset", node(con, "farShadowQuality") == 3 and
+          node(con, "reflectionQuality") == 2 and node(con, "grassLod") == 2.25)
+    check("nothing else in the node changed", untouched(con), changed(con))
+    check("sizes still 4K checkerboard",
+          con.sizes() == (1920, 2160, 1920, 2160, 3840, 2160), con.sizes())
+
+    scenario("graphics without fake 4K")
+    con = Console(tmp, [NO_GAME, RDR2])
+    rc, toasts, _ = run(exe, tmp, con, settings="fps=60\ncheckerboard=0\n"
+                        "graphics=stock\nanisotropicFiltering=16\n")
+    check("exit 0", rc == 0, rc)
+    check("fake game ran clean", not con.errors, con.errors)
+    check("the setting is in, the resolution is the TV's",
+          node(con, "anisotropicFiltering") == 16 and
+          con.sizes() == (1920, 1080, 1920, 1080, 1920, 1080), con.sizes())
+    check("the snap is left alone", hex(rs.SNAP) not in addrs(con), addrs(con))
+    check("only that setting", changed(con) == ["anisotropicFiltering"], changed(con))
+
+    scenario("settings that make no sense are ignored")
+    con = Console(tmp, [NO_GAME, RDR2])
+    rc, toasts, log = run(exe, tmp, con, settings="fps=60\ncheckerboard=0\ngraphics=best\n"
+                          "shadowQuality=9\ntreeQuality=1.5\ngrassLod=lots\nmsaa=8\n")
+    check("exit 0", rc == 0, rc)
+    check("only the 60fps write", addrs(con) == [hex(FPS)], addrs(con))
+    check("each one is in the log", all(f"ignoring {k} " in log for k in
+          ("shadowQuality", "treeQuality", "grassLod")) and "graphics is auto" in log, log)
+
+    scenario("60 fps with 4K checkerboard")
     con = Console(tmp, [NO_GAME, RDR2])
     rc, toasts, log = run(exe, tmp, con)
     check("exit 0", rc == 0, rc)
-    conf = open(os.path.join(tmp, "out", "scale.txt")).read()
-    check("scale.txt has fake4k=1 and 2160p=0",
-          "\nfake4k=1\n2160p=0\n" in conf, conf)
     check("fake game ran clean", not con.errors, con.errors)
     check("writes: fake cave, snap, fake jump, then 60fps",
           addrs(con) == [hex(rs.FAKE_CAVE), hex(rs.SNAP), hex(rs.FAKE), hex(FPS)],
@@ -102,14 +225,20 @@ def main():
     check("sizes 1920x2160 checkerboard -> 3840x2160",
           con.sizes() == (1920, 2160, 1920, 2160, 3840, 2160), con.sizes())
     check("final toast: 60fps + resolution",
-          has(toasts, "60FPS IS ON, Enjoy.\n"
-                      "Resolution: 1920x2160 checkerboard, 3840x2160 frame\n"), toasts)
-    check("settings logged", "fake 4K on, 4K scale stock (0)" in log, log)
+          has(toasts, "performance mode, 60 fps.\n"
+                      "Resolution: 1920x2160 checkerboard, 3840x2160 frame"), toasts)
+    check("settings logged", "60 fps, checkerboard on, render scale stock (0)" in log, log)
+    check("frame order: its code first, then the 4 bytes of the call",
+          order_addrs(con) == [hex(ORDER_CAVE), hex(ORDER + 1)] and con.called() == ORDER_CAVE and
+          len(dict(con.writes)[ORDER + 1]) == 4 and len(dict(con.writes)[ORDER_CAVE]) == ORDER_LEN, order_addrs(con))
+    check("nothing around the call changed", con.get(ORDER - 32, 32) == ORDER_CTX[:32] and
+          con.get(ORDER + 5, 27) == ORDER_CTX[37:])
+    check("logged, and no warning", f"frame order: {ORDER_LEN} bytes at" in log and not has(toasts, "freeze"), log)
     print("  toasts:", *toasts, sep="\n    ")
 
-    scenario("2160p=2: 1440p checkerboard")
+    scenario("render_scale=2: 1440p checkerboard")
     con = Console(tmp, [NO_GAME, RDR2])
-    rc, toasts, _ = run(exe, tmp, con, settings="fake4k=1\n2160p=2\n")
+    rc, toasts, _ = run(exe, tmp, con, settings="fps=60\ncheckerboard=1\nrender_scale=2\ngraphics=stock\n")
     check("exit 0", rc == 0, rc)
     check("fake game ran clean", not con.errors, con.errors)
     check("writes: caves, snap, jumps, 60fps",
@@ -121,18 +250,18 @@ def main():
     check("toast", has(toasts, "Resolution: 1280x1440 checkerboard, 3840x2160 frame"),
           toasts)
 
-    scenario("fake4k=0, 2160p=0: 60fps only")
+    scenario("checkerboard=0, render_scale=0: 60fps only")
     con = Console(tmp, [NO_GAME, RDR2])
-    rc, toasts, _ = run(exe, tmp, con, settings="fake4k=0\n2160p=0\n")
+    rc, toasts, _ = run(exe, tmp, con, settings="fps=60\ncheckerboard=0\nrender_scale=0\n")
     check("exit 0", rc == 0, rc)
     check("only the 60fps write", addrs(con) == [hex(FPS)], addrs(con))
     check("no resolution line", not has(toasts, "Resolution:"), toasts)
 
-    scenario("2160p=12 (above 1) is ignored")
+    scenario("render_scale=12 (above 1) is ignored")
     con = Console(tmp, [NO_GAME, RDR2])
-    rc, toasts, log = run(exe, tmp, con, settings="fake4k=1\n2160p=12\n")
+    rc, toasts, log = run(exe, tmp, con, settings="fps=60\ncheckerboard=1\nrender_scale=12\n")
     check("exit 0", rc == 0, rc)
-    check("warned", "ignoring 2160p=12" in log, log)
+    check("warned", "ignoring render_scale=12" in log, log)
     check("stock 4K checkerboard",
           con.sizes() == (1920, 2160, 1920, 2160, 3840, 2160), con.sizes())
 
@@ -170,8 +299,22 @@ def main():
     check("exit 0", rc == 0, rc)
     check("only the 60fps write", addrs(con) == [hex(FPS)], addrs(con))
     check("mismatch toast",
-          has(toasts, "resolution: game code doesn't match v1.32 (fake 4K), 60fps only."),
+          has(toasts, "resolution: game code doesn't match v1.32 (fake 4K), frame rate only."),
           toasts)
+
+    scenario("a cheat tool has added code to the game: hands off")
+    con = Console(tmp, [NO_GAME, RDR2], tail_junk=True)
+    rc, toasts, _ = run(exe, tmp, con)
+    check("exit 9", rc == 9, rc)
+    check("no writes", not con.writes, con.writes)
+    check("toast", has(toasts, "a cheat or patch tool has added code"), toasts)
+
+    scenario("firmware 14.x: the code's end isn't mapped but reads as zeros")
+    con = Console(tmp, [NO_GAME, RDR2], zero_unmapped=True)
+    del con.regions[rs.TAIL]
+    rc, toasts, _ = run(exe, tmp, con)
+    check("no code written there", addrs(con) == [hex(FPS)], addrs(con))
+    check("toast", has(toasts, "couldn't read the game code"), toasts)
 
     scenario("60fps site differs after the resolution patch: says so")
     bad = bytearray(FPS_CTX)
@@ -182,6 +325,33 @@ def main():
     check("resolution-still-on toast",
           has(toasts, "the resolution patch is on; restart RDR2 to undo it."), toasts)
 
+    scenario("other code where the frame is handed over: 60 fps, and says it can freeze")
+    for name, at in (("the call goes elsewhere", 33), ("other code before it", 3), ("other code after it", 60)):
+        bad = bytearray(ORDER_CTX)
+        bad[at] ^= 0xff
+        con = Console(tmp, [NO_GAME, RDR2], order_ctx=bytes(bad))
+        rc, toasts, log = run(exe, tmp, con, settings="fps=60\ncheckerboard=0\n")
+        check(f"{name}: exit 0, 60 fps is on", rc == 0 and con.get(FPS, 3) == FPS_NEW, rc)
+        check(f"{name}: left alone", not order_addrs(con), order_addrs(con))
+        check(f"{name}: said", has(toasts, "The picture can freeze at 60") and "so 60 fps can freeze" in log, toasts)
+
+    scenario("something where the frame order's code goes, in a game that was open: left alone")
+    con = Console(tmp, [RDR2])
+    con._put(ORDER_CAVE + ORDER_LEN - 1, b"\x90")
+    rc, toasts, log = run(exe, tmp, con, settings="fps=60\ncheckerboard=0\n")
+    check("exit 0, 60 fps is on", rc == 0 and con.get(FPS, 3) == FPS_NEW, rc)
+    check("left alone and said", not order_addrs(con) and has(toasts, "The picture can freeze at 60"), toasts)
+
+    scenario("the frame order is already in")
+    con = Console(tmp, [NO_GAME, RDR2])
+    run(exe, tmp, con, settings="fps=60\ncheckerboard=0\n")
+    saved = con.get(ORDER_CAVE, ORDER_LEN), con.get(ORDER, 5)
+    con = Console(tmp, [NO_GAME, RDR2])
+    con._put(ORDER_CAVE, saved[0]), con._put(ORDER, saved[1])
+    rc, toasts, log = run(exe, tmp, con, settings="fps=30\ncheckerboard=0\ngraphics=stock\n", keep=True)
+    check("exit 0, not written again", rc == 0 and not con.writes, addrs(con))
+    check("logged", "frame order: already in" in log, log)
+
     scenario("loaded again in the same session")
     con = Console(tmp, [NO_GAME, RDR2])
     run(exe, tmp, con)
@@ -191,7 +361,7 @@ def main():
     con = Console(tmp, [NO_GAME, RDR2], t_apply=None, t_sizing=None)
     for a, b in saved.items():
         con._put(a, b)
-    rc, toasts, _ = run(exe, tmp, con)
+    rc, toasts, _ = run(exe, tmp, con, keep=True)
     check("exit 0", rc == 0, rc)
     check("no writes", not con.writes, con.writes)
     check("'already ON' toast", has(toasts, "60fps already ON"), toasts)

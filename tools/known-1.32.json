@@ -1,0 +1,525 @@
+{
+ "_about": "Script functions of RDR2 1.32 (CUSA08519) at the addresses published in ricardoofnl/cowboy-menu, here with the image at 0x400000. check_eboot.py finds each one in your eboot.bin by itself and compares.",
+ "functions": {
+  "PLAYER_PED_ID": {
+   "hash": "0x096275889b8e0ee0",
+   "address": "0x25bdac0"
+  },
+  "GET_PLAYER_PED": {
+   "hash": "0x275f255ed201b937",
+   "address": "0x25b9140"
+  },
+  "PLAYER_ID": {
+   "hash": "0x217e9dc48139933d",
+   "address": "0x25bdaa0"
+  },
+  "GET_FRAME_COUNT": {
+   "hash": "0x77dfa958fcf100c1",
+   "address": "0x237f9a0"
+  },
+  "GET_ENTITY_COORDS": {
+   "hash": "0xa86d5f069399f44d",
+   "address": "0x225b2e0"
+  },
+  "GET_ENTITY_MAX_HEALTH": {
+   "hash": "0x15d757606d170c3c",
+   "address": "0x225baa0"
+  },
+  "SET_ENTITY_HEALTH": {
+   "hash": "0xac2767ed8bdfab15",
+   "address": "0x22635d0"
+  },
+  "SET_ENTITY_INVINCIBLE": {
+   "hash": "0xa5c38736c426fcb8",
+   "address": "0x22635f0"
+  },
+  "GET_CURRENT_PED_WEAPON": {
+   "hash": "0x3a87e44bb9a01d54",
+   "address": "0x27f6170"
+  },
+  "GET_MOUNT": {
+   "hash": "0xe7e11b8dcbed1058",
+   "address": "0x2514a20"
+  },
+  "IS_PED_ON_MOUNT": {
+   "hash": "0x460bc76a0e10655e",
+   "address": "0x2514860"
+  },
+  "_GET_PED_STAMINA": {
+   "hash": "0x775a1ca7893aa8b5",
+   "address": "0x25496c0"
+  },
+  "_GET_ATTRIBUTE_CORE_VALUE": {
+   "hash": "0x36731ac041289bb1",
+   "address": "0x215e700"
+  },
+  "GET_CLOCK_HOURS": {
+   "hash": "0xc82cf208c2b19199",
+   "address": "0x21c89a0"
+  },
+  "DRAW_RECT": {
+   "hash": "0x405224591df02025",
+   "address": "0x22bbd40"
+  },
+  "VAR_STRING": {
+   "hash": "0xfa925ac00eb830b9",
+   "address": "0x235c2d0"
+  },
+  "_BG_DISPLAY_TEXT": {
+   "hash": "0x16794e044c9efb58",
+   "address": "0x2713aa0"
+  },
+  "IS_DISABLED_CONTROL_JUST_PRESSED": {
+   "hash": "0x91aef906bca88877",
+   "address": "0x2440a50"
+  },
+  "DISABLE_CONTROL_ACTION": {
+   "hash": "0xfe99b66d079cf6bc",
+   "address": "0x24418a0"
+  },
+  "PLAY_SOUND_FRONTEND": {
+   "hash": "0x67c540aa08e4a6f5",
+   "address": "0x21860a0"
+  },
+  "SET_WEATHER_TYPE": {
+   "hash": "0x59174f1afe095b5a",
+   "address": "0x237edf0"
+  },
+  "SET_CLOCK_TIME": {
+   "hash": "0x3a52c59ffb2deed8",
+   "address": "0x21c8830"
+  },
+  "GIVE_WEAPON_TO_PED": {
+   "hash": "0x5e3bddbcb83f3d84",
+   "address": "0x27f5990"
+  },
+  "_GET_PLAYER_DEAD_EYE": {
+   "hash": "0xa81d24ae0af99a5e",
+   "address": "0x25c10f0"
+  },
+  "DOES_ENTITY_EXIST": {
+   "hash": "0xd42bd6eb2e0f1677",
+   "address": "0x225a450"
+  },
+  "SET_PLAYER_INVINCIBLE": {
+   "hash": "0xfebeebc9cbdf4b12",
+   "address": "0x25be1c0"
+  },
+  "SET_ENTITY_VISIBLE": {
+   "hash": "0x1794b4fcc84d812f",
+   "address": "0x22640f0"
+  },
+  "_SET_ATTRIBUTE_CORE_VALUE": {
+   "hash": "0xc6258f41d86676e0",
+   "address": "0x215e630"
+  },
+  "SET_PED_RESET_FLAG": {
+   "hash": "0xc1e8a365bf3b29f2",
+   "address": "0x2531fb0"
+  },
+  "_CHANGE_PED_STAMINA": {
+   "hash": "0xc3d4b754c0e86b9e",
+   "address": "0x25495b0"
+  },
+  "_SPECIAL_ABILITY_RESTORE_BY_AMOUNT": {
+   "hash": "0x51345ae20f22c261",
+   "address": "0x25bfc50"
+  },
+  "_MODIFY_INFINITE_TRAIL_VISION": {
+   "hash": "0x28a13bf6b05c3d83",
+   "address": "0x25bfa20"
+  },
+  "SET_SUPER_JUMP_THIS_FRAME": {
+   "hash": "0xb3e9be963f10c445",
+   "address": "0x2383e30"
+  },
+  "SET_SWIM_MULTIPLIER_FOR_PLAYER": {
+   "hash": "0xbfceabde34da5085",
+   "address": "0x25bf1d0"
+  },
+  "SET_EVERYONE_IGNORE_PLAYER": {
+   "hash": "0x34630a768925b852",
+   "address": "0x25b9be0"
+  },
+  "CLEAR_PED_BLOOD_DAMAGE": {
+   "hash": "0x8fe22675a5a45817",
+   "address": "0x252c970"
+  },
+  "CLEAR_PED_WETNESS": {
+   "hash": "0x9c720776daa43e7e",
+   "address": "0x252d3b0"
+  },
+  "CLEAR_PED_ENV_DIRT": {
+   "hash": "0x6585d955a68452a5",
+   "address": "0x252dba0"
+  },
+  "_SET_DISABLE_PLAYER_WANTED_LEVEL": {
+   "hash": "0x8674d138391ffb1b",
+   "address": "0x25ba730"
+  },
+  "_SET_LAW_DISABLED": {
+   "hash": "0x8de82bc774f3b862",
+   "address": "0x232e220"
+  },
+  "CLEAR_WANTED_SCORE": {
+   "hash": "0x062b4a4a3396351d",
+   "address": "0x232dec0"
+  },
+  "CLEAR_PLAYER_PAST_CRIMES": {
+   "hash": "0xbcc6dc59e32a2bdc",
+   "address": "0x2330d00"
+  },
+  "_GET_LAST_MOUNT": {
+   "hash": "0x4c8b59171957bcf7",
+   "address": "0x2514c50"
+  },
+  "_SET_MOUNT_BONDING_LEVEL": {
+   "hash": "0xa69899995997a63b",
+   "address": "0x2515e40"
+  },
+  "_SET_PED_INFINITE_AMMO_CLIP": {
+   "hash": "0xfbaa1e06b6bca741",
+   "address": "0x27f4f50"
+  },
+  "SET_PLAYER_WEAPON_DAMAGE_MODIFIER": {
+   "hash": "0x94d529f7b73d7a85",
+   "address": "0x25c2c60"
+  },
+  "_SET_WEATHER_TYPE_FROZEN": {
+   "hash": "0xd74acdf7db8114af",
+   "address": "0x237f140"
+  },
+  "PAUSE_CLOCK": {
+   "hash": "0x4d1a590c92bf377e",
+   "address": "0x21c8910"
+  },
+  "SET_TIME_SCALE": {
+   "hash": "0x9682af6050854856",
+   "address": "0x237e6d0"
+  },
+  "_MONEY_INCREMENT_CASH_BALANCE": {
+   "hash": "0xbc3422dc91667621",
+   "address": "0x238c1c0"
+  },
+  "_MONEY_DECREMENT_CASH_BALANCE": {
+   "hash": "0x466bc8769cf26a7a",
+   "address": "0x238c150"
+  },
+  "SET_ATTRIBUTE_BASE_RANK": {
+   "hash": "0x5da12e025d47d4e5",
+   "address": "0x215d980"
+  },
+  "_ENABLE_ATTRIBUTE_CORE_OVERPOWER": {
+   "hash": "0x4af5a4c7b9157d14",
+   "address": "0x215e960"
+  },
+  "SET_ENTITY_MAX_HEALTH": {
+   "hash": "0x166e7cf68597d8b5",
+   "address": "0x225bbc0"
+  },
+  "SET_ENTITY_CAN_BE_DAMAGED": {
+   "hash": "0x0d06d522b90e861f",
+   "address": "0x2263140"
+  },
+  "SET_ENTITY_PROOFS": {
+   "hash": "0xfaee099c6f890bb8",
+   "address": "0x2263e90"
+  },
+  "SET_ENTITY_ALPHA": {
+   "hash": "0x0df7692b1d9e7ba7",
+   "address": "0x22645c0"
+  },
+  "RESET_ENTITY_ALPHA": {
+   "hash": "0x744b9ef44779d9ab",
+   "address": "0x2264770"
+  },
+  "ADD_OWNED_EXPLOSION": {
+   "hash": "0xd84a917a64d4d016",
+   "address": "0x2278f20"
+  },
+  "SET_WANTED_SCORE": {
+   "hash": "0xa80ff73f772acf6a",
+   "address": "0x232dd80"
+  },
+  "IS_CONTROL_PRESSED": {
+   "hash": "0xf3a21bcd95725a4a",
+   "address": "0x2440610"
+  },
+  "IS_DISABLED_CONTROL_PRESSED": {
+   "hash": "0xe2587f8cbbd87b1d",
+   "address": "0x2440a20"
+  },
+  "SET_INPUT_EXCLUSIVE": {
+   "hash": "0xede476e5ee29edb1",
+   "address": "0x24416b0"
+  },
+  "SET_PED_ACCURACY": {
+   "hash": "0x7aefb85c1d49deb6",
+   "address": "0x25127e0"
+  },
+  "_SET_PED_DAMAGE_CLEANLINESS": {
+   "hash": "0x7528720101a807a5",
+   "address": "0x2517570"
+  },
+  "CLEAR_PED_BLOOD_DAMAGE_BY_ZONE": {
+   "hash": "0x56e3b78c5408d9f4",
+   "address": "0x252ca00"
+  },
+  "_CLEAR_PED_BLOOD_DAMAGE_FACIAL": {
+   "hash": "0x7f5d88333ee8a86f",
+   "address": "0x252cd10"
+  },
+  "CLEAR_PED_DAMAGE_DECAL_BY_ZONE": {
+   "hash": "0x523c79aeefcc4a2a",
+   "address": "0x252cb40"
+  },
+  "_SET_PED_DIRT_CLEANED": {
+   "hash": "0xe3144b932dfdff65",
+   "address": "0x2539ef0"
+  },
+  "IS_PED_FULLY_ON_MOUNT": {
+   "hash": "0x95cbc65780de7eb1",
+   "address": "0x2514960"
+  },
+  "SET_PED_FIRING_PATTERN": {
+   "hash": "0x9ac577f5a12ad8a9",
+   "address": "0x251fd60"
+  },
+  "SET_PED_SHOOT_RATE": {
+   "hash": "0x614da022990752dc",
+   "address": "0x2520150"
+  },
+  "APPLY_DAMAGE_TO_PED": {
+   "hash": "0x697157ced63f18d4",
+   "address": "0x2522e70"
+  },
+  "SET_PED_MOVE_RATE_OVERRIDE": {
+   "hash": "0x085bf80fa50a39d1",
+   "address": "0x253bbe0"
+  },
+  "_IS_META_PED_USING_COMPONENT": {
+   "hash": "0xfb4891bd7578cdc1",
+   "address": "0x25455e0"
+  },
+  "_SET_META_PED_TAG": {
+   "hash": "0xbc6df00d7a4a6819",
+   "address": "0x2545940"
+  },
+  "REMOVE_TAG_FROM_META_PED": {
+   "hash": "0xd710a5007c2ac539",
+   "address": "0x2545a60"
+  },
+  "_UPDATE_PED_VARIATION": {
+   "hash": "0xcc8ca3e88256e58f",
+   "address": "0x2546070"
+  },
+  "_GET_PED_MAX_STAMINA": {
+   "hash": "0xcb42afe2b613ee55",
+   "address": "0x2549880"
+  },
+  "_APPLY_SHOP_ITEM_TO_PED": {
+   "hash": "0xd3a7b003ed343fd9",
+   "address": "0x254d570"
+  },
+  "_REMOVE_SHOP_ITEM_FROM_PED": {
+   "hash": "0x0d7ffa1b2f69ed82",
+   "address": "0x254d6a0"
+  },
+  "REMOVE_SHOP_ITEM_FROM_PED_BY_CATEGORY": {
+   "hash": "0xdf631e4bce1b1fc4",
+   "address": "0x254d830"
+  },
+  "_SET_ACTIVE_META_PED_COMPONENTS_UPDATED": {
+   "hash": "0xaab86462966168ce",
+   "address": "0x254e040"
+  },
+  "_REFRESH_META_PED_SHOP_ITEMS": {
+   "hash": "0x59bd177a1a48600a",
+   "address": "0x254e240"
+  },
+  "CLEAR_PLAYER_WANTED_LEVEL": {
+   "hash": "0x4e4b996c928c7aa6",
+   "address": "0x25b9740"
+  },
+  "SET_MAX_WANTED_LEVEL": {
+   "hash": "0x28a4bd2cee236e19",
+   "address": "0x25b98c0"
+  },
+  "RESTORE_PLAYER_STAMINA": {
+   "hash": "0xc41f4b6e23fe6a4a",
+   "address": "0x25bbfd0"
+  },
+  "GET_PLAYER_INVINCIBLE": {
+   "hash": "0x0cbbcb2ccfa7dc4e",
+   "address": "0x25be1e0"
+  },
+  "_SPECIAL_ABILITY_RESTORE_OUTER_RING": {
+   "hash": "0x2498035289b5688f",
+   "address": "0x25bff10"
+  },
+  "_GET_PLAYER_MAX_DEAD_EYE": {
+   "hash": "0x592f58bc4d2a2cf3",
+   "address": "0x25c13c0"
+  },
+  "SET_PLAYER_STAMINA_RECHARGE_MULTIPLIER": {
+   "hash": "0xfeca17cf3343694b",
+   "address": "0x25c2270"
+  },
+  "_SET_PLAYER_STAMINA_SPRINT_DEPLETION_MULTIPLIER": {
+   "hash": "0xbbadfb5e5e5766fb",
+   "address": "0x25c23f0"
+  },
+  "_SET_PED_AS_SADDLE_HORSE_FOR_PLAYER": {
+   "hash": "0xd2cb0fb0fdcb473d",
+   "address": "0x25c2650"
+  },
+  "_GET_SADDLE_HORSE_FOR_PLAYER": {
+   "hash": "0xb48050d326e9a2f3",
+   "address": "0x25c2660"
+  },
+  "BOOST_PLAYER_HORSE_SPEED_FOR_TIME": {
+   "hash": "0x09c28f828ee674fa",
+   "address": "0x25c2b30"
+  },
+  "_SET_PLAYER_EXPLOSIVE_WEAPON_DAMAGE_MODIFIER": {
+   "hash": "0x2d3ace3de0a2b622",
+   "address": "0x25c2f90"
+  },
+  "SET_PLAYER_WEAPON_TYPE_DAMAGE_MODIFIER": {
+   "hash": "0xd04ad186ce8bb129",
+   "address": "0x25c3880"
+  },
+  "_SET_PLAYER_WEAPON_GROUP_AS_INSTANT_KILL": {
+   "hash": "0x59f0aff3e0a1b019",
+   "address": "0x25c3c70"
+  },
+  "_SET_PLAYER_TOTAL_ACCURACY_MODIFIER": {
+   "hash": "0x967ff5bc0cfe6d26",
+   "address": "0x25c3f20"
+  },
+  "START_SHAPE_TEST_LOS_PROBE": {
+   "hash": "0x7ee9f5d83dd4f90e",
+   "address": "0x2601190"
+  },
+  "GET_SHAPE_TEST_RESULT": {
+   "hash": "0xede8ac7c5108fb1d",
+   "address": "0x2601420"
+  },
+  "_UILOG_SET_CACHED_OBJECTIVE": {
+   "hash": "0xfa233f8fe190514c",
+   "address": "0x2721a40"
+  },
+  "_ADD_AMMO_TO_PED_BY_TYPE": {
+   "hash": "0x106a811c6d3035f3",
+   "address": "0x27f46c0"
+  },
+  "SET_PED_AMMO": {
+   "hash": "0x14e56bc5b5db6a19",
+   "address": "0x27f4a30"
+  },
+  "SET_PED_INFINITE_AMMO": {
+   "hash": "0x3edcb0505123623b",
+   "address": "0x27f4f30"
+  },
+  "SET_PED_AMMO_BY_TYPE": {
+   "hash": "0x5fd1e1f011e76d7e",
+   "address": "0x27f54b0"
+  },
+  "GET_PED_AMMO_TYPE_FROM_WEAPON": {
+   "hash": "0x7fead38b326b9f74",
+   "address": "0x27f5630"
+  },
+  "SET_CURRENT_PED_WEAPON": {
+   "hash": "0xadf692b254977c0c",
+   "address": "0x27f5d50"
+  },
+  "GET_BEST_PED_WEAPON": {
+   "hash": "0x8483e98e8b888ae2",
+   "address": "0x27f66d0"
+  },
+  "_GET_BEST_PED_WEAPON_IN_GROUP": {
+   "hash": "0x9f67929d98e7c6e8",
+   "address": "0x27f6be0"
+  },
+  "GIVE_DELAYED_WEAPON_TO_PED": {
+   "hash": "0xb282dc6ebd803c75",
+   "address": "0x27f7b30"
+  },
+  "REMOVE_ALL_PED_WEAPONS": {
+   "hash": "0xf25df915fa38c5f3",
+   "address": "0x27f7b50"
+  },
+  "REMOVE_WEAPON_FROM_PED": {
+   "hash": "0x4899cb088edf59b8",
+   "address": "0x27f7b70"
+  },
+  "GET_PED_LAST_WEAPON_IMPACT_COORD": {
+   "hash": "0x6c4d0409ba1a2bc2",
+   "address": "0x27f8460"
+  },
+  "_ATTACH_WEAPON_TO_HORSE_HOLSTER": {
+   "hash": "0x14ff0c2545527f9b",
+   "address": "0x27f9c50"
+  },
+  "_DELETE_WEAPON_OBJECTS_ON_HORSE": {
+   "hash": "0xd4c6e24d955ff061",
+   "address": "0x27f9c70"
+  },
+  "_GET_WEAPON_FROM_HORSE_HOLSTER": {
+   "hash": "0xaffd0ccf31f469b8",
+   "address": "0x27f9c80"
+  },
+  "_GIVE_WEAPON_COMPONENT_TO_ENTITY": {
+   "hash": "0x74c9090fdd1bb48e",
+   "address": "0x27fa620"
+  },
+  "GET_ALLOW_DUAL_WIELD": {
+   "hash": "0x918990bd9ce08582",
+   "address": "0x27fbb70"
+  },
+  "_SET_ALLOW_DUAL_WIELD": {
+   "hash": "0x83b8d50eb9446bba",
+   "address": "0x27fbc80"
+  },
+  "_ENABLE_AMMO_TYPE_FOR_PED_WEAPON": {
+   "hash": "0x23fb9faca28779c1",
+   "address": "0x27fd550"
+  },
+  "_ENABLE_ALL_SPECIAL_AMMO_FOR_PED": {
+   "hash": "0x404514d231db27a0",
+   "address": "0x27fd730"
+  },
+  "APPLY_FORCE_TO_ENTITY": {
+   "hash": "0xf15e8f5d333f09c4",
+   "address": "0x22620b0"
+  },
+  "IS_PED_RUNNING": {
+   "hash": "0xc5286ffc176f28a2",
+   "address": "0x26f2430"
+  },
+  "IS_PED_SPRINTING": {
+   "hash": "0x57e457cd2c0fc168",
+   "address": "0x26f2560"
+  },
+  "IS_PED_RAGDOLL": {
+   "hash": "0x47e4e977581c5b55",
+   "address": "0x2529130"
+  },
+  "_MONEY_GET_CASH_BALANCE": {
+   "hash": "0x0c02dabfa3b98176",
+   "address": "0x238c120"
+  },
+  "SET_CURR_WEATHER_STATE": {
+   "hash": "0xfa3e3ca8a1de6d5d",
+   "address": "0x237f0b0"
+  },
+  "STAT_ID_SET_INT": {
+   "hash": "0xa4ddf5df95e65eee",
+   "address": "0x261b990"
+  },
+  "SET_ENTITY_COORDS": {
+   "hash": "0x06843da7060a026b",
+   "address": "0x2263470"
+  }
+ }
+}

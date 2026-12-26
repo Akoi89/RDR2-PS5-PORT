@@ -1,130 +1,196 @@
-# RDR2 60fps — PS5 runtime patcher
+# RDR2 PS5 PORT
 
-Unlocks **60 FPS in Red Dead Redemption 2** (PS4, v1.32) on a jailbroken PS5,
-and on a 1080p TV renders the game's own **PS4 Pro 4K checkerboard**, shown at
-1080p (supersampled). It patches the game in memory each time you play: no
-modded PKG, nothing written to the game. Close the game and it's back to stock.
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-Support_this_project-8466FF?style=for-the-badge&logo=buymeacoffee&logoColor=white)](https://buymeacoffee.com/theghostonline) [![Ko-fi](https://img.shields.io/badge/Ko--fi-8466FF?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/theghostonline) [![Discord](https://img.shields.io/badge/Discord-%23rdr2--ps5--port-8466FF?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/CPMG3FQkbe)
 
-Built on [KurohaXR/rdr2-60fps-autopatch](https://github.com/KurohaXR/rdr2-60fps-autopatch),
-rewritten with the improvements below.
+An unofficial PS5 upgrade for your own PS4 copy of Red Dead Redemption 2, on a jailbroken PS5. 60 fps,
+better graphics, DualSense triggers and a story mode menu, all from one app on your home screen.
 
-## What's new
+![RDR2 Launcher](docs/launcher.jpg)
 
-- **One payload:** no ps5debug-NG needed. It reads game memory with the
-  console debug calls, and writes the patch either that way or, on firmware
-  that refuses it (>= 8.40, e.g. 13.60), through the kernel direct map, using
-  code ported from ps5debug-NG
-- **More regions:** `CUSA08519` and `CUSA08568` as well as `CUSA03041`
-- **Version check:** only patches v01.32
-- **Bug fix:** an already-patched game is detected instead of reported as "not found"
-- **On-screen notifications** for every step and failure
-- **Retries:** retries while the game loads and retries the write
-- **Log file**, cleared on every launch: `/data/rdr2-60fps/rdr2-60fps.log`
-- **Safety:** warns if the game was already open, and blocks a second copy
-- **4K checkerboard on 1080p TVs (v2.0):** see [Resolution](#resolution)
-- **Docker build** for macOS, Linux and Windows, and automated tests
+![The menu in the game](docs/menu.jpg)
+
+It changes the game in memory while it runs. Your game's files stay as they are, and closing the game puts
+everything back.
+
+## What's in it
+
+**Picture**
+- 60 fps performance mode or 30 fps quality mode. You can switch while you play
+- No more freezing at 60, see [60 fps](#60-fps)
+- The PS4 Pro's 4K checkerboard picture, on 1080p TVs too, and lower render resolutions
+- 38 graphics settings from the PC version, as two presets or one by one
+
+**DualSense**
+- Adaptive triggers with their own feel for each weapon
+- The light bar shows your health, Dead Eye and wanted state
+- DualSense button pictures in the game's own prompts, and its name in the game's texts
+
+**Home screen**
+- RDR2 Launcher, dressed in the artwork of your own copy
+- A PS5 tile for the game that starts it with everything on
+
+**Story mode menu**
+- 17 pages: player, weapons, horse, wagons, satchel, money and the law, unlocks, travel, spawner, people,
+  moves, world and the look of the game
+- Favourites, quick buttons, colours, size and which side of the screen it's on
+
+**Your own changes**
+- A mods folder for lighting, weather and texture mods
+- Change any text in the game, menus included
+- Turn off the invisible snipers in Guarma and New Austin
 
 ## Requirements
 
-- A jailbroken PS5 with an ELF loader (elfldr)
-- RDR2 `CUSA08519` / `CUSA03041` / `CUSA08568`, **clean v1.32** update
+- A jailbroken PS5 with an ELF loader on port 9021 and ShadowMount+. Tested on firmware 14.23
+- Your own copy of the game with the **plain 1.32 update**: `CUSA08519` (Europe), `CUSA03041` (America) or
+  `CUSA08568`
 
-## Usage
+I've only been able to test the European copy. The American one should work the same, so tell me if you try it.
 
-1. Load `RedDead2 60FPS_v2.0.elf`.
-2. When *"ready. Start Red Dead Redemption 2"* appears, start the game.
-3. *"60FPS IS ON, Enjoy."* appears within seconds, with the resolution the
-   game picked, e.g. *"Resolution: 1920x2160 checkerboard, 3840x2160 frame"*.
-   Play.
+Don't use an update with 60 fps built in, or another patch, cheat or menu tool at the same time. The port
+checks for that when the game starts, and leaves the game alone if it finds one.
 
-Load the patcher **before** starting the game. If you don't start the game
-within 10 minutes, the patcher exits and you need to load it again.
+## Install
 
-If a check fails, the notification ends with *"Nothing changed"*: the game was
-left untouched. The log file says why.
+1. Download `RDR2-PS5-PORT-PPSA91899.zip` from the
+   [latest release](https://github.com/theghostonline1/RDR2-PS5-PORT/releases/latest).
+2. Unzip it and copy the `PPSA91899` folder to `/data/homebrew/` on the console. ShadowMount+ puts
+   **RDR2 Launcher** on your home screen.
+3. Open it and press Play.
 
-## Resolution
+The first time you open it, the launcher takes the artwork from your installed game. Its own tile keeps the
+old picture until you uninstall RDR2 Launcher in ShadowMount+, which brings it straight back with the new one.
 
-The first run creates `/data/rdr2-60fps/scale.txt`:
+It also makes a PS5 tile for the game, called Red Dead Redemption 2. Keep the PS4 tile, because that's the
+installed game. Starting from the PS4 tile gives you the normal PS4 game. If you don't want the new tile, set
+`tile=0`, then delete the tile and `/data/homebrew/PPSA91898`.
 
-```
-fake4k=1
-2160p=0
-```
+You can also load `rdr2-ps5-port.elf` yourself and then start the game.
 
-- **`fake4k=1`**: on a 1080p TV, the game believes the output is 4K and takes
-  its own PS4 Pro 4K checkerboard path (1920×2160 rebuilt to 3840×2160). The
-  PS5 scales those frames to 1080p. Measured on a PS5, the renderer's
-  constants moved from 1920×1080 / 960×540 to 1920×2160 / 960×1080.
-  On a 4K TV nothing changes (that's already its mode). `fake4k=0` turns it
-  off.
-- **`2160p=`**: a lighter render on top of 4K checkerboard, if 60fps dips:
-  `3` = 3/4 (2880×1620), `2` = 2/3 (2560×1440), `1` = 1/2. `0` = stock. Ratios
-  above 1 aren't accepted: they corrupt the image.
+## Using it
 
-This part has to land before the game applies its settings, about a second
-after it starts, so load the payload **before** starting RDR2. If the game is
-already open, or anything about the resolution patch doesn't check out, the
-payload says so and applies the 60fps patch alone. It changes three places,
-each verified against the clean 1.32 code first. Two of them jump to new
-code it writes in unused space at the end of the game's code:
+In story mode, hold R3 and press Right on the D-pad to open the menu. Square makes a row a favourite. Every
+option starts switched off, and it's off again next time unless you turn on *Keep them for next time*. The
+ones that change your save say so.
 
-| Where | Change |
+Story mode only. If an online session starts, the menu and the effects undo everything and stay off until
+you start the game again.
+
+The launcher's pages change most settings. All of them are in `/data/rdr2-ps5-port/settings.ini`:
+
+| Setting | |
 |---|---|
-| `0x7865e8` (where the game copies its screen size into its video mode) | a jump to new code: 1920×1080 → 3840×2160, checkerboard on |
-| `0xa2512e` (snap to the TV's own modes) | `je` → `jmp`: keep 3840×2160 |
-| `0x786846` (copy of the Resolution Scale setting, only with `2160p=` set) | a jump to new code that sets it in the live settings |
+| `fps` | `30` or `60` |
+| `graphics` | `auto`, `stock`, `quality` or `ultra`. `auto` is quality at 30 fps and stock at 60 |
+| `checkerboard` | `1`: 4K checkerboard on a 1080p TV too |
+| `render_scale` | `0` full, `5` 1800p, `3` 1620p, `2` 1440p, `1` 1080p |
+| `triggers` | trigger strength, `0` (off) to `100` |
+| `light_bar` | `1`: health, Dead Eye and the law on the light bar |
+| `dualsense_buttons` | `1`: DualSense buttons and name in the game |
+| `menu` | `1`: the story mode menu |
+| `mods` | `1`: use the mods folder |
+| `words` | `1`: use `words.txt`. `2`: also write the game's texts to `texts.txt` |
+| `tile` | `1`: artwork for the launcher and a PS5 tile for the game |
+| `list_files` | `1`: write the files the game opens to `files.txt` |
+| `report` | `1`: write more to the log, for a bug report |
 
-4K checkerboard is about twice the GPU work of stock 1080p. If busy areas
-like Saint Denis dip, try `2160p=2`.
+Any name in [src/gfx_settings.h](src/gfx_settings.h) works as a setting too, for example `grassLod=2.0`.
 
-## Safety
+If something goes wrong, `port.log` in the same folder says what happened.
 
-The patcher writes 3 bytes (`0f 44 f0` → `31 f6 90`) into the RDR2 process
-only. It writes only after the title ID, the version and 61 surrounding bytes
-all match, then reads the bytes back. On firmware that refuses the debug-write
-call, it uses the kernel's read/write access to write that one game page
-through the direct map (see [src/ptwalk.c](src/ptwalk.c)); it still patches no
-kernel code, touches no other process, and changes no file except its log and
-`scale.txt`. It exits when done. The resolution patch is described under
-[Resolution](#resolution).
+## 60 fps
 
-## Build and test
+RDR2 1.32 can freeze at 60 fps: the picture stops and gets a bit darker, and the game never comes back. It
+froze on me four times in 49 minutes. I found out why, and it isn't down to one patch. The game gives the graphics chip its drawing and its lighting
+work separately, and they wait for each other through the same few numbers in every frame. At 30 fps one frame
+is done long before the next. At 60 the next frame's lighting can start too early, take the last frame's
+number, and then both sides wait forever.
 
-```bash
-./build.sh                         # → src/*.elf (needs Docker)
-python3 test/run_tests.py          # RDR2 logic tests against a fake console
-python3 test/run_tests_combined.py # 60fps payload with the resolution patch
+The port makes the lighting wait until its own frame has started. The fix is in
+[src/order.h](src/order.h), under 200 bytes, and other 60 fps patches can use it under the GPL-3.0.
+
+@@RESULT@@
+
+## Mods
+
+Each mod gets its own folder in `/data/rdr2-ps5-port/mods`:
+
+```
+mods/My Light/common/data/visualsettings.dat    a file the game opens as common:/data/visualsettings.dat
+mods/My Light/platform/...                      the same for platform:/
+mods/My Light/update/...                        the same for update:/
+mods/My Textures/stream/anything.otd            a texture or model, instead of the one with that name
 ```
 
-On Linux you can also build without Docker: install clang-18, lld-18 and
-[ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) v0.43, set
-`PS5_PAYLOAD_SDK`, then run `make -C src`.
+- If two mods have the same file, the folder later in the alphabet wins. Put `-` in front of a folder's name
+  to switch it off.
+- Start the game again after a change. The log says which files were used.
+
+The PS4 game can't read most PC files as they are. Text files like `visualsettings.dat` are the same on both.
+Textures (`.ytd`) and data tables (`.ymt`) have to be converted first with
+[rdr2-ps4-modding](https://github.com/bt-rs/rdr2-ps4-modding), and whole `.rpf` archives don't work. So far
+only a small text file has been tried on a console, so tell me what works for you.
+
+## Your own words
+
+`/data/rdr2-ps5-port/words.txt` is made the first time the port runs. Each line is one text of the game:
+
+```
+0x1A2B3C4D = My words
+PM_SOME_NAME = A text's name works too, and \n starts a new line
+```
+
+To find a text's number, set `words=2` and start story mode once. `texts.txt` then has every text the game had
+loaded, with its number. Start the game again after a change.
+
+## Building
+
+```sh
+export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk   # one that knows your firmware
+make -C src                                   # the payload
+tools/get_deps.sh                             # what the launcher is built with
+tools/build_app.sh                            # the launcher, with the payload in it
+test/run_all.sh                               # every test, about half a minute
+```
+
+The places in the game are in `core/functions.h`. To check them against your own decrypted `eboot.bin`:
+
+```sh
+python3 tools/check_eboot.py eboot.bin --out offsets.json
+RDR2_EBOOT=eboot.bin test/run_all.sh
+```
+
+## Support
+
+If this is how you wanted to play RDR2 on PS5, you can buy me a coffee.
+
+<a href="https://buymeacoffee.com/theghostonline"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-violet.png" alt="Buy Me a Coffee" height="50"></a> <a href="https://ko-fi.com/theghostonline"><img src="https://theghostonline.dev/assets/img/kofi-button.png" alt="Support on Ko-fi" height="50"></a>
+
+Can't donate? A star or a bug report with your `port.log` helps too.
+Every release gets posted on Discord, and it's the quickest place to get help: [#rdr2-ps5-port](https://discord.gg/CPMG3FQkbe).
 
 ## Credits
 
-- **[KurohaXR](https://github.com/KurohaXR)**: the original tool, the crash
-  research and the runtime-patch approach
-- **Jao**: the 1.32 *Unlock FPS* patch
-- **illusion**: [PS-Game-Patch](https://github.com/illusionyy/PS-Game-Patch)
-- **OpenSourcereR**: [ps5debug-NG](https://github.com/OpenSourcereR-dev/ps5debug-NG)
-  — `src/ptwalk.c` is ported from its `proc_ptwalk.c`, and it showed where the
-  game version lives and how to reach game memory
-- **John Törnblom**: [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) and elfldr
+- **[armanate](https://github.com/armanate/rdr2-60fps-runtime-patcher)**: the 60 fps patcher this is built on,
+  itself built on **[KurohaXR](https://github.com/KurohaXR/rdr2-60fps-autopatch)**'s. The patch is **Jao**'s, and
+  the memory code is from **OpenSourcereR**'s [ps5debug-NG](https://github.com/OpenSourcereR-dev/ps5debug-NG)
+- **[Evasion3356](https://github.com/Evasion3356/Rampagio)**: Rampagio, which the menu is based on
+- **[Halen84](https://github.com/Halen84/RDR2-Native-Menu-Base)**: drawing a menu the way the game does
+- **[OldKrab](https://github.com/OldKrab/rdr2-dualsense)**: how each weapon's trigger feels
+- **[elripalda](https://github.com/elripalda/gta4-ps5)**: the launcher's layout, from their GTA IV port
+- **[BlackBear](https://github.com/BlackBearRevived/ps5-native-app-boilerplate)** and
+  **[John Törnblom](https://github.com/ps5-payload-dev/sdk)**: the tools that make PS5 apps and payloads
+- **[jamesst20](https://github.com/jamesst20/OpenLeonidaMenu)**: how a menu gets into a running game
+- **[ricardoofnl](https://github.com/ricardoofnl/cowboy-menu)**, **fresnohernandez99**, **femga** and
+  **SuleMareVientu**: where 1.32 keeps its script functions, graphics settings, pictures and the snipers' shots
+
+Licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 
-**GPL-3.0-or-later** (see [LICENSE](LICENSE)). `src/ptwalk.c` is ported from
-ps5debug-NG, which is GPL-3.0, so the combined payload is GPL-3.0; the rest is a
-rewrite of KurohaXR's MIT code (MIT is GPL-compatible). Share the source with
-any compiled `.elf`.
+GPL-3.0, see [LICENSE](LICENSE).
 
-The [LICENSE](LICENSE) file carries the notices but not the full GPL text; add
-it once with:
+## Disclaimer
 
-```bash
-curl -L https://www.gnu.org/licenses/gpl-3.0.txt >> LICENSE
-```
-
-Experimental software, use it at your own risk. Not affiliated with Rockstar
-Games or Sony.
+You need your own copy of the game. No game files are included. Not affiliated with or endorsed by Rockstar
+Games, Take-Two or Sony.

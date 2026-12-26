@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 theghostonline
+//
+// The settings the launcher shows, and settings.ini itself. The payload reads that file
+// (src/rdr2-60fps.c); here only the lines that change are touched, so what you added by hand stays.
+#pragma once
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace port {
+
+struct Choice {
+  const char *value, *label;
+};
+
+struct Setting {
+  const char *key, *label, *help;
+  std::vector<Choice> choices;
+  int usual;  // the payload's own value when the file has none
+};
+
+inline const std::vector<Setting>& display_settings() {
+  static const std::vector<Setting> all = {
+      {"fps", "Frame Rate",
+       "30 is the quality mode: the game's own pace, with room for better graphics. 60 is the performance mode: "
+       "smoother and quicker to react, and heavy places like Saint Denis can drop below it.",
+       {{"30", "30 fps"}, {"60", "60 fps"}}, 0},
+      {"graphics", "Graphics",
+       "Uses the PC version's own settings, which are still in the PS4 game. Automatic is Quality at 30 fps and "
+       "Original at 60. Ultra also raises shadows, reflections and light shafts, and may need more memory "
+       "than the game has.",
+       {{"auto", "Automatic"}, {"stock", "Original"}, {"quality", "Quality"}, {"ultra", "Ultra"}}, 0},
+      {"checkerboard", "4K Output",
+       "Lets the game draw its 4K picture on a 1080p TV too, which makes it much sharper there. A 4K TV always "
+       "gets it.",
+       {{"1", "Always"}, {"0", "4K TVs only"}}, 0},
+      {"render_scale", "Render Resolution",
+       "How large a picture the game draws before it is scaled to 4K. Lower it when 60 fps isn't steady.",
+       {{"0", "Full, 2160p"}, {"5", "5/6, 1800p"}, {"3", "3/4, 1620p"}, {"2", "2/3, 1440p"}, {"1", "1/2, 1080p"}},
+       0},
+      {"mods", "Mods",
+       "Uses the lighting, weather and texture files in /data/rdr2-ps5-port/mods instead of the game's own. The game "
+       "isn't changed, so turning this off brings its own files back.",
+       {{"1", "On"}, {"0", "Off"}}, 0},
+  };
+  return all;
+}
+
+inline const std::vector<Setting>& controller_settings() {
+  static const std::vector<Setting> all = {
+      {"triggers", "Trigger Effects",
+       "How strongly L2 and R2 push back. Each weapon has its own pull and kick, a bow gets heavier as you draw it, "
+       "and an empty gun goes slack.",
+       {{"100", "100%"}, {"80", "80%"}, {"60", "60%"}, {"40", "40%"}, {"20", "20%"}, {"0", "Off"}}, 0},
+      {"light_bar", "Light Bar", "Shows your health, amber in Dead Eye, and red and blue when the law is after you.",
+       {{"1", "On"}, {"0", "Off"}}, 0},
+      {"dualsense_buttons", "DualSense Buttons",
+       "The game's own button pictures in a DualSense's look: no colours, and its Options button and touchpad.",
+       {{"1", "On"}, {"0", "Off"}}, 0},
+      {"menu", "Story Mode Menu",
+       "Options for you, your horse, weapons, travel and the world. In the game, hold R3 and press Right on the D-pad.",
+       {{"1", "On"}, {"0", "Off"}}, 0},
+  };
+  return all;
+}
+
+class Ini {
+ public:
+  std::string text;
+
+  // The last line that sets it counts, as in the payload; empty when none does.
+  std::string get(std::string_view key) const {
+    std::string found;
+    for (size_t at = 0; at < text.size();) {
+      const size_t end = line_end(at);
+      if (sets(at, end, key)) {
+        found = text.substr(at + key.size() + 1, end - at - key.size() - 1);
+        while (!found.empty() && (found.back() == '\r' || found.back() == ' ')) found.pop_back();
+      }
+      at = end + 1;
+    }
+    return found;
+  }
+
+  void set(std::string_view key, std::string_view value) {
+    const std::string line = std::string(key) + "=" + std::string(value);
+    bool done = false;
+    for (size_t at = 0; at < text.size();) {
+      size_t end = line_end(at);
+      if (sets(at, end, key)) {
+        if (done) {  // set twice: one is enough
+          text.erase(at, end + 1 - at);
+          continue;
+        }
+        text.replace(at, end - at, line);
+        end = at + line.size(), done = true;
+      }
+      at = end + 1;
+    }
+    if (done) return;
+    if (!text.empty() && text.back() != '\n') text += '\n';
+    text += line + "\n";
+  }
+
+ private:
+  size_t line_end(size_t at) const { return std::min(text.find('\n', at), text.size()); }
+  bool sets(size_t at, size_t end, std::string_view key) const {
+    return end - at > key.size() && text.compare(at, key.size(), key) == 0 && text[at + key.size()] == '=';
+  }
+};
+
+// Which choice the file makes; the usual one when it makes none we know.
+inline int chosen(const Ini& ini, const Setting& s) {
+  const std::string v = ini.get(s.key);
+  for (size_t i = 0; i < s.choices.size(); i++)
+    if (v == s.choices[i].value) return int(i);
+  return s.usual;
+}
+
+}  // namespace port

@@ -5,6 +5,9 @@
  *                                sceKernelGetAppInfo fills them)
  *   'R' u32 pid u64 addr u32 n -> u32 status, then n bytes if status == 0
  *   'W' u32 pid u64 addr u32 n, n bytes -> u32 status
+ *   'O' u32 0 u64 0 u32 n, title -> u32 is it open
+ *   'L' u32 0 u64 0 u32 n, title -> u32 status (starts it)
+ *   'P' u32 pid u64 addr u32 n -> i32 protection (-1 = not mapped)
  *   'B' u32 pid               -> u64 eboot base (0 = unknown)
  *   'H' u32 pid u64 0 u32 n, name -> u32 status, u32 handle
  *   'S' u32 pid u64 handle u32 n, name -> u64 address (0 = not found)
@@ -95,6 +98,18 @@ int mdbg_copyin(pid_t pid, const void *buf, intptr_t addr, size_t len) {
     return st ? -1 : 0;
 }
 
+int kernel_get_vmem_protection(pid_t pid, intptr_t addr, size_t len) {
+    uint8_t b[17];
+    int32_t prot;
+    static unsigned turn; /* the list changes while it is walked through: a wrong turn now and then */
+    if (++turn % 23 == 0)
+        return -1;
+    pack(b, 'P', (uint32_t)pid, (uint64_t)addr, (uint32_t)len);
+    if (xfer(b, sizeof(b), NULL, 0, &prot, 4, NULL))
+        return -1;
+    return prot;
+}
+
 int kernel_dynlib_handle(pid_t pid, const char *basename, uint32_t *handle) {
     uint8_t b[17];
     uint32_t r[2];
@@ -116,6 +131,16 @@ intptr_t kernel_dynlib_dlsym(pid_t pid, uint32_t handle, const char *sym) {
         return 0;
     return (intptr_t)addr;
 }
+
+static uint32_t ask_title(char op, const char *title) {
+    uint8_t b[17];
+    uint32_t r = 0;
+    pack(b, op, 0, 0, (uint32_t)strlen(title));
+    xfer(b, sizeof(b), title, strlen(title), &r, 4, NULL);
+    return r;
+}
+int title_is_open(const char *title) { return (int)ask_title('O', title); }
+int title_start(const char *title) { return (int)ask_title('L', title); }
 
 /* a memory map entry, as the test console reports it */
 struct region {
