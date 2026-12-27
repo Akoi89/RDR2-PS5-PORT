@@ -16,8 +16,9 @@ game_test() {
     for k in 0 1 2 3; do
         { PART=$k/4 "$T/game" >"$T/part$k" 2>&1; echo $? >"$T/end$k"; } &
     done
+    { NO_TRAINER=1 "$T/game" >"$T/off" 2>&1; echo $? >"$T/end4"; } & # with the trainer switched off
     wait
-    cat "$T"/part?
+    cat "$T"/part? "$T/off"
     awk '/ rows on / { r += $1; p += $4 } END { print r, "rows on", p, "pages in all"; exit r < 3000 || p < 200 }' "$T"/part? || return 1
     # a function that none of the parts called
     if cat "$T"/part? | grep 'not tried' | sort | uniq -c | grep '^ *4 '; then

@@ -37,6 +37,7 @@ everything back.
 - 17 pages: player, weapons, horse, wagons, satchel, money and the law, unlocks, travel, spawner, people,
   moves, world and the look of the game
 - Favourites, quick buttons, colours, size and which side of the screen it's on
+- Don't want it? Switch it off on the launcher's Trainer page
 
 **Your own changes**
 - A mods folder for lighting, weather and texture mods
@@ -110,7 +111,7 @@ The launcher's pages change most settings. All of them are in `/data/rdr2-ps5-po
 | `triggers` | trigger strength, `0` (off) to `100` |
 | `light_bar` | `1`: health, Dead Eye and the law on the light bar |
 | `dualsense_buttons` | `1`: a DualSense's Options, touchpad and name in the game |
-| `menu` | `1`: the story mode menu |
+| `menu` | `1`: the story mode menu. `0`: off, and none of its options run. It's Trainer Menu in the launcher |
 | `mods` | `1`: use the mods folder |
 | `words` | `1`: use `words.txt`. `2`: also write the game's texts to `texts.txt` |
 | `tile` | `1`: artwork for the launcher and a PS5 tile for the game |

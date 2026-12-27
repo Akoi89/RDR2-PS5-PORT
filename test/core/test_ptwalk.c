@@ -9,6 +9,7 @@
 #include <sys/types.h>
 
 #define KERNEL_OFFSET_PROC_P_VMSPACE 0x200
+#define KERNEL_OFFSET_PROC_P_PID 0xbc
 intptr_t kernel_get_proc(pid_t pid);
 int kernel_copyout(intptr_t from, void *to, size_t n);
 int kernel_copyin(const void *from, intptr_t to, size_t n);
@@ -23,12 +24,16 @@ static int g_bad, g_all;
 enum { TABLES = 256 };
 static uint64_t g_table[TABLES][512]; /* the first one is no table: 0 */
 static int g_tables, g_reads, g_broken;
+static uint32_t g_slot_pid = 7; /* the pid the process at PROC carries; set to something else for a reused slot */
 
-intptr_t kernel_get_proc(pid_t pid) { return pid == 7 ? (intptr_t)PROC : 0; }
+/* 7 is the live game; 9 stands for a pid whose slot kernel_get_proc still has cached after the game ended */
+intptr_t kernel_get_proc(pid_t pid) { return pid == 7 || pid == 9 ? (intptr_t)PROC : 0; }
 int kernel_copyout(intptr_t from, void *to, size_t n)
 {
     const uint64_t at = (uint64_t)from, space = SPACE, pair[2] = {DMAP + 0x1000, 0x1000};
     g_reads++;
+    if (at == PROC + KERNEL_OFFSET_PROC_P_PID && n == 4)
+        return memcpy(to, &g_slot_pid, 4), 0;
     if (at == PROC + KERNEL_OFFSET_PROC_P_VMSPACE && n == 8)
         return memcpy(to, &space, 8), 0;
     if (at == SPACE + 0x300 && n == 16)
@@ -37,7 +42,8 @@ int kernel_copyout(intptr_t from, void *to, size_t n)
         return -1;
     return memcpy(to, (uint8_t *)g_table + (at - DMAP), n), 0;
 }
-int kernel_copyin(const void *from, intptr_t to, size_t n) { return (void)from, (void)to, (void)n, -1; }
+static int g_copied; /* times something was to be written */
+int kernel_copyin(const void *from, intptr_t to, size_t n) { return (void)from, (void)to, (void)n, g_copied++, -1; }
 
 /* what is there, in order */
 static struct {
@@ -106,6 +112,32 @@ int main(void)
         }
     }
     CHECK(!ptwalk_next(8, 0, &start, &len, &flags) && !ptwalk_next(0, 0, &start, &len, &flags)); /* no such process */
+    /* pid 9's cached slot now carries a different pid: the game ended and the slot was reused. Nothing
+     * is read or written through the stale address, for a walk or a write. */
+    g_slot_pid = 11;
+    CHECK(!ptwalk_next(9, 0, &start, &len, &flags));
+    CHECK(ptwalk_write(9, g_page[0].at, &start, 8) == PTWALK_RESOLVE_FAILED);
+    g_slot_pid = 9; /* same slot, its own pid back: it works again */
+    CHECK(ptwalk_next(9, 0, &start, &len, &flags));
+    g_slot_pid = 7;
+    /* firmware 14's execute-only page (src/xomguard.h) with ordinary memory right up to it on both sides:
+     * the walk stops before it and goes on after it, and nothing is written there */
+    memset(g_table, 0, sizeof(g_table)), g_tables = 6;
+    g_table[1][0] = 2ull << 12 | 7;                                     /* 512 GB */
+    g_table[2][31] = 3ull << 12 | 7, g_table[2][32] = 4ull << 12 | 7;   /* the 1 GB below 0x800000000, and above */
+    g_table[3][511] = 5ull << 12 | 7, g_table[4][0] = 5ull << 12 | 7;   /* the last 2 MB below, the first above */
+    for (int i = 0; i < 512; i++)
+        g_table[5][i] = 0x100000ull + ((uint64_t)i << 12) | 0x67;
+    CHECK(ptwalk_next(7, 0, &start, &len, &flags) && start == XOM_START - 0x200000 && len == 0x200000);
+    CHECK(ptwalk_next(7, start + len, &start, &len, &flags) && start == XOM_END && len == 0x200000 - 0x4000);
+    CHECK(ptwalk_next(7, XOM_START + 0x1234, &start, &len, &flags) && start == XOM_END);
+    g_copied = 0;
+    CHECK(ptwalk_write(7, XOM_START + 0x3ff8, &start, 16) == PTWALK_RESOLVE_FAILED && !g_copied);
+    CHECK(ptwalk_write(7, XOM_START - 8, &start, 16) == PTWALK_RESOLVE_FAILED && !g_copied);
+    CHECK(ptwalk_write(7, XOM_END, &start, 16) == PTWALK_COPY_FAILED && g_copied == 1);
+    g_table[4][0] = 0x40000000ull | 0xe7;                               /* one 2 MB page: left out as a whole */
+    CHECK(ptwalk_next(7, XOM_START - 0x1000, &start, &len, &flags) && start == XOM_START - 0x1000 && len == 0x1000);
+    CHECK(!ptwalk_next(7, XOM_START, &start, &len, &flags));
     g_broken = 1;
     CHECK(!ptwalk_next(7, 0, &start, &len, &flags));
     printf("%d/%d checks passed\n", g_all - g_bad, g_all);

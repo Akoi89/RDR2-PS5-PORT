@@ -66,7 +66,7 @@
 #include <ps5/klog.h>
 #include <ps5/mdbg.h>
 
-#define TOOL_VERSION "1.1.1"
+#define TOOL_VERSION "1.1.2"
 
 /* process name shown by payload managers (PLDMGR lists processes whose name
  * ends in .elf; the kernel keeps at most 19 characters) */
@@ -707,7 +707,8 @@ static const char DEFAULT_SETTINGS[] =
     "light_bar=1\n"
     "# dualsense_buttons: 1 = a DualSense's Options, touchpad and name in the game\n"
     "dualsense_buttons=1\n"
-    "# menu: 1 = the story mode menu. Hold R3 and press Right on the D-pad.\n"
+    "# menu: 1 = the trainer menu in story mode. Hold R3 and press Right on the D-pad.\n"
+    "# 0 = off, and nothing you set in it is used\n"
     "menu=1\n"
     "# stats: numbers on the screen. 1 = frame rate, 2 = and where you are,\n"
     "# 3 = frame rate, the slowest 1%, heat, clocks, fan, power and memory\n"
@@ -1415,7 +1416,11 @@ static int game_open(uint32_t pid) {
     memset(&ki, 0, sizeof(ki));
     if (sysctl(mib, 4, &ki, &size, NULL, 0))
         return errno != ESRCH; /* can't tell: go on */
-    return size && ki.ki_pid == (int)pid && ki.ki_stat != SZOMB && !strncmp(ki.ki_comm, "eboot.bin", 9);
+    /* P_WEXIT: the process is already working on exiting. For about a second after BlockingKill it is
+     * still listed and not yet a zombie, but its address space is coming down. Counting it closed then
+     * stops anything of ours touching a game whose memory is on its way out. */
+    return size && ki.ki_pid == (int)pid && ki.ki_stat != SZOMB && !(ki.ki_flag & P_WEXIT) &&
+           !strncmp(ki.ki_comm, "eboot.bin", 9);
 }
 
 /* asked 100 times a second while no script has run yet: half an hour at most */
@@ -1461,7 +1466,7 @@ static void core_run(uint32_t pid) {
         if (wrong)
             logmsg("WARN", "no menu, trigger effects or numbers on the screen: %s", wrong);
         else if (g_menu)
-            notify("in story mode, hold R3 and press Right on the D-pad for the menu.");
+            notify("in story mode, hold R3 and press Right on the D-pad for the trainer menu.");
     } else {
         wrong = "off";
         for (tries = 0; g_files.at && tries < 90 && game_open(pid); tries++)

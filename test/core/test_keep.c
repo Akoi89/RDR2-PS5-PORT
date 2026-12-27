@@ -106,15 +106,24 @@ int main(void)
         sendto(out, packets[i], strlen(packets[i]), 0, (struct sockaddr *)&at, sizeof(at));
     memset(big, 'y', 1500), big[0] = 'L', big[1] = ' ';
     sendto(out, big, 1500, 0, (struct sockaddr *)&at, sizeof(at)); /* longer than any of ours: cut, not lost */
-    usleep(100000); /* less than the listener waits, so it asks once */
+    usleep(100000); /* less than the listener waits */
     g_open = 0;
     pthread_join(thread, NULL);
     CHECK(g_numbers == 2 && g_questions == 2 && g_buttons[0] == 5 && g_buttons[1] == 0xffffffffu);
-    CHECK((g_asked == 1 || g_asked == 2) && !strcmp(file(), "triggers=60\noptions=1:2\n"));
+    CHECK((g_asked == 5 || g_asked == 6) && !strcmp(file(), "triggers=60\noptions=1:2\n")); /* 4 questions, and the end */
     static const char said[] = "GAME:the core runs\nGAME:two?lines %s\nWARN:couldn't keep fps=50\n"
                                "WARN:couldn't keep triggers=70?fps=60\nGAME:yyyy";
     CHECK(!strncmp(g_said, said, sizeof(said) - 1));
     CHECK(strstr(g_said, "yyy\n") && strlen(strrchr(g_said, ':')) == 1 + (KEPT + 63 - 2) + 1);
+    /* the game is closing: neither question goes near its memory any more, and what else came in first still counts */
+    static const char *const late[] = {"B 7", "P 3"};
+    for (unsigned i = 0; i < 2; i++) {
+        sendto(out, "S triggers=80", 13, 0, (struct sockaddr *)&at, sizeof(at));
+        sendto(out, late[i], strlen(late[i]), 0, (struct sockaddr *)&at, sizeof(at));
+        g_asked = 0, listen_core(g_in, g_path, 77, is_open, buttons, numbers);
+        CHECK(g_asked == 1 && g_numbers == 2 && g_questions == 2 && !strcmp(file(), "triggers=80\noptions=1:2\n"));
+        write_file("triggers=60\noptions=1:2\n");
+    }
     if (g_bad)
         printf("%s\n", g_said);
     remove(g_path), rmdir(dir);

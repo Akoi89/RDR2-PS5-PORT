@@ -833,7 +833,7 @@ int main(int argc, char **argv)
 {
     pthread_t thread;
     setvbuf(stdout, NULL, _IOLBF, 0);
-    core_host host = {.triggers = 100, .light = 1, .menu = 1, .buttons = 1, .fps = 30};
+    core_host host = {.triggers = 100, .light = 1, .menu = !getenv("NO_TRAINER"), .buttons = 1, .fps = 30};
     struct sockaddr_in at = {.sin_len = sizeof(at), .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     socklen_t size = sizeof(at);
     g_folder = argc > 1 ? argv[1] : NULL;
@@ -847,6 +847,8 @@ int main(int argc, char **argv)
     bind(g_udp, (struct sockaddr *)&at, sizeof(at)), getsockname(g_udp, (struct sockaddr *)&at, &size);
     host.port = ntohs(at.sin_port);
     snprintf(host.options, KEPT, "%08x:1,%08x:99,12345678:1,", key_of("Player/Endless stamina"), key_of("Player/Swimming"));
+    if (!host.menu)
+        snprintf(host.options + strlen(host.options), 32, "%08x:1,", key_of("Settings/Quick buttons"));
     snprintf(host.favourites, KEPT, "%08x,0badf00d,", key_of("Player/Endless stamina"));
     strcpy(host.places, "100,200,30,");
     lengths();
@@ -963,6 +965,22 @@ int main(int argc, char **argv)
         frames(1), told("");
     CHECK(g_pads.root == (uint64_t)g_icons), frames(40);
     CHECK(icons_ours());
+
+    /* menu=0, the launcher's Trainer Menu switched off: all of the above, and nothing of the menu */
+    if (!host.menu) {
+        since = g_frame, told(""), toggle(), frames(20);
+        CHECK(!g_screen.sprite_count && !calls(F_DRAW_RECT) && !calls(F_DRAW_SPRITE));
+        static const uint32_t PRESSED[] = {R3, R3 | LEFT, R3 | UP, R3 | DOWN, R3 | RIGHT, CROSS, 0};
+        for (unsigned i = 0; i < sizeof(PRESSED) / sizeof(PRESSED[0]); i++) { /* the game keeps every button */
+            g_buttons = PRESSED[i], frames(2);
+            CHECK(!g_disabled);
+        }
+        frames(300);
+        CHECK(!calls(F_SET_PED_RESET_FLAG) && !calls(F_SET_PLAYER_INVINCIBLE) && !calls(F_REQUEST_MODEL));
+        CHECK(!told("S options=")); /* what was kept stays as it is in settings.ini */
+        printf("%d/%d checks passed\n", g_all - g_bad, g_all);
+        return g_bad != 0;
+    }
 
     /* what was kept from the last time */
     CHECK(!calls(F_DRAW_RECT));

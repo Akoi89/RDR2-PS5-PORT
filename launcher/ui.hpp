@@ -50,7 +50,7 @@ class Launcher {
   bool again() { return std::exchange(again_, false); }
 
  private:
-  enum Page { kHome, kDisplay, kController, kLog, kAbout, kPages };
+  enum Page { kHome, kDisplay, kController, kTrainer, kLog, kAbout, kPages };
   const std::vector<Setting>* rows() const;  // the settings on this page
   void go(int page);
   void press(uint32_t pressed);

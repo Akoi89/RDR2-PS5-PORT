@@ -173,7 +173,10 @@ void Launcher::go(int page) {
 }
 
 const std::vector<Setting>* Launcher::rows() const {
-  return page_ == kDisplay ? &display_settings() : page_ == kController ? &controller_settings() : nullptr;
+  return page_ == kDisplay      ? &display_settings()
+         : page_ == kController ? &controller_settings()
+         : page_ == kTrainer    ? &trainer_settings()
+                                : nullptr;
 }
 
 void Launcher::change(int dir) {
@@ -209,7 +212,9 @@ void Launcher::press(uint32_t p) {
     if (p & kLeft) change(-1);
     if (p & (kRight | kCross)) change(1);
     if (p & kTriangle)
-      ask(page_ == kDisplay ? "Reset the display settings?" : "Reset the controller settings?",
+      ask(page_ == kDisplay      ? "Reset the display settings?"
+          : page_ == kController ? "Reset the controller settings?"
+                                 : "Reset the trainer settings?",
           "Everything on this page goes back to how it came. Lines you added to settings.ini yourself stay.", "Reset",
           [this, all] {
             for (const Setting& s : *all) ini_.set(s.key, s.choices[size_t(s.usual)].value);
@@ -243,6 +248,7 @@ void Launcher::home() {
       if (std::string(s.key) == "graphics") now += std::string("   ·   ") + label + " graphics";
       else if (std::string(s.key) == "fps") now += label;
     }
+    now += chosen(ini_, trainer_settings()[0]) ? "   ·   Trainer off" : "   ·   Trainer on";
     text(f_.regular, 36, x, y + 14, kPaper, now);
     y += 82 - up * 18;
   } else {  // the payload is on its way
@@ -337,7 +343,7 @@ void Launcher::about() {
 }
 
 void Launcher::frame() {
-  static const char* const kNames[kPages] = {"Home", "Display", "Controller", "Log", "About"};
+  static const char* const kNames[kPages] = {"Home", "Display", "Controller", "Trainer", "Log", "About"};
   const float in = smooth(opened_);
   float x = kLeftEdge;
   const int v0 = dl_->VtxBuffer.Size;

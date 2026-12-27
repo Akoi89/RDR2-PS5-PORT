@@ -175,6 +175,16 @@ static uint64_t ptw_cr3(uint32_t pid) {
     intptr_t kproc = kernel_get_proc((pid_t)pid);
     if (!kproc) return 0;
 
+    /* kernel_get_proc caches pid -> proc address (ps5-payload-sdk, crt/kernel.c), so for a game that has
+     * ended it hands back a stale address into freed, possibly reused kernel memory. Reading its page
+     * tables through the DMAP, let alone writing, could fault the kernel. Confirm the process at that
+     * address still carries this pid before trusting any of it; the proc's own p_pid is overwritten when
+     * the slot is reused, so a mismatch means the game is gone. */
+    uint32_t live_pid = 0;
+    if (kernel_copyout((intptr_t)(kproc + KERNEL_OFFSET_PROC_P_PID), &live_pid, 4) != 0 ||
+        live_pid != pid)
+        return 0;
+
     uint64_t vmspace = 0;
     if (kernel_copyout((intptr_t)(kproc + KERNEL_OFFSET_PROC_P_VMSPACE),
                        &vmspace, 8) != 0 || !vmspace)

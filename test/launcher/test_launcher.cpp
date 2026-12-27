@@ -32,6 +32,7 @@ static void settings() {
   CHECK(none.text == "fps=30\n");
   std::vector<Setting> every = display_settings();
   every.insert(every.end(), controller_settings().begin(), controller_settings().end());
+  every.insert(every.end(), trainer_settings().begin(), trainer_settings().end());
   for (const Setting& s : every) {
     CHECK(chosen(Ini{}, s) == s.usual && chosen(Ini{std::string(s.key) + "=junk\n"}, s) == s.usual);
     for (size_t i = 0; i < s.choices.size(); i++) {
@@ -143,7 +144,7 @@ static void pages(Fonts f) {
   Report r{"CUSA08519", "01.32", "# mine\nfps=30\n", "[ 0] INFO a\n"};
   {
     Launcher ui(f, t);
-    run(ui, {kCross, kOptions, kR1, kDown, kRight, kR1, kDown, kRight, kTriangle, kR1, kR1, kR1, kR1}, 240);
+    run(ui, {kCross, kOptions, kR1, kDown, kRight, kR1, kDown, kRight, kTriangle, kR1, kRight, kR1, kR1, kR1, kR1}, 240);
     CHECK(!ui.leaving() && ui.settings().empty());  // nothing known yet: nothing happens
     CHECK(ui.still());
     ui.show(r);
@@ -185,11 +186,20 @@ static void pages(Fonts f) {
     CHECK(ui.settings() == "# mine\nfps=60\ngraphics=ultra\ntiles=2\nmods=0\nrender_scale=5\n");
     run(ui, {kTriangle, kCross});
     CHECK(ui.settings() == "# mine\nfps=30\ngraphics=auto\ntiles=0\nmods=1\nrender_scale=0\nnative4k=1\ncheckerboard=1\nstats=0\n");
-    run(ui, {kR1, kRight, kDown, kDown, kCross, kDown, kCross});  // the controller's page: its own settings only
-    CHECK(ui.settings() == "# mine\nfps=30\ngraphics=auto\ntiles=0\nmods=1\nrender_scale=0\nnative4k=1\ncheckerboard=1\nstats=0\ntriggers=80\ndualsense_buttons=0\nmenu=0\n");
+    run(ui, {kR1, kRight, kDown, kDown, kCross});  // the controller's page: its own settings only
+    CHECK(ui.settings() == "# mine\nfps=30\ngraphics=auto\ntiles=0\nmods=1\nrender_scale=0\nnative4k=1\ncheckerboard=1\nstats=0\ntriggers=80\ndualsense_buttons=0\n");
     run(ui, {kTriangle, kCross});
     CHECK(ui.settings() ==
-          "# mine\nfps=30\ngraphics=auto\ntiles=0\nmods=1\nrender_scale=0\nnative4k=1\ncheckerboard=1\nstats=0\ntriggers=100\ndualsense_buttons=1\nmenu=1\nlight_bar=1\n");
+          "# mine\nfps=30\ngraphics=auto\ntiles=0\nmods=1\nrender_scale=0\nnative4k=1\ncheckerboard=1\nstats=0\ntriggers=100\ndualsense_buttons=1\nlight_bar=1\n");
+    const std::string others = ui.settings();
+    run(ui, {kR1, kRight});  // the trainer's page: off, on, off, and reset is on
+    CHECK(ui.settings() == others + "menu=0\n");
+    run(ui, {kDown, kCross});  // its only row
+    CHECK(ui.settings() == others + "menu=1\n");
+    run(ui, {kUp, kLeft, kTriangle, kCircle});
+    CHECK(ui.settings() == others + "menu=0\n");
+    run(ui, {kTriangle, kCross});
+    CHECK(ui.settings() == others + "menu=1\n");
     run(ui, {kR1, kUp, kDown, kLeft, kRight, kCircle}, 240);
     CHECK(ui.still() && !ui.leaving());
   }

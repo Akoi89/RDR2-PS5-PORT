@@ -73,8 +73,16 @@ inline const std::vector<Setting>& controller_settings() {
       {"dualsense_buttons", "DualSense Buttons",
        "The game's hints show a DualSense's Options button and touchpad, and its texts call it by its name.",
        {{"1", "On"}, {"0", "Off"}}, 0},
-      {"menu", "Story Mode Menu",
-       "Options for you, your horse, weapons, travel and the world. In the game, hold R3 and press Right on the D-pad.",
+  };
+  return all;
+}
+
+inline const std::vector<Setting>& trainer_settings() {
+  static const std::vector<Setting> all = {
+      {"menu", "Trainer Menu",
+       "Options for you, your horse, weapons, travel and the world, in story mode. In the game, hold R3 and press Right "
+       "on the D-pad. When it's off, the menu doesn't open and none of its options run, not even the ones you kept for "
+       "next time. Those are back when you turn it on again.",
        {{"1", "On"}, {"0", "Off"}}, 0},
   };
   return all;

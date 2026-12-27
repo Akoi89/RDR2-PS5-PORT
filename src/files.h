@@ -563,11 +563,22 @@ static const char *files_show(const char *title) {
     }
     return NULL;
 }
-/* The game is gone, or never got to see it. */
+/* The game is gone, or never got to see it. This runs just as the console takes the game's sandbox down,
+ * so a plain unmount can report the mount busy for a moment. Retry it gently rather than force it: a
+ * forced unmount here would race the console's own teardown of the same sandbox. Only after the retries,
+ * as a last resort, force it. */
 static void files_hide(void) {
+    int i, gone = 0;
     if (!g_files.seen[0])
         return;
-    if (unmount(g_files.seen, MNT_FORCE))
+    for (i = 0; i < 10 && !gone; i++) {
+        if (i)
+            usleep(100000);
+        gone = !unmount(g_files.seen, 0) || errno == EINVAL; /* EINVAL: already unmounted */
+        if (!gone && errno != EBUSY) /* not "busy for a moment": waiting won't help */
+            break;
+    }
+    if (!gone && unmount(g_files.seen, MNT_FORCE)) /* last resort, once the sandbox should be down */
         logmsg("WARN", "mods: unmount %s: errno %d", g_files.seen, errno);
     else
         rmdir(g_files.seen);

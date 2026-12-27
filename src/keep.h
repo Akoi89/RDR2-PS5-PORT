@@ -105,6 +105,10 @@ __attribute__((unused)) static void listen_core(int udp, const char *path, uint3
         for (ssize_t i = 0; i < n; i++)
             if ((unsigned char)s[i] < ' ')
                 s[i] = i > 1 ? '?' : 0; /* one packet, one line */
+        /* These two read and write the game's memory. A question can still come in while the game is closing,
+         * and that memory is on its way out then (seen on 14.23: a write refused 0.2 s before the end). */
+        if (n > 2 && (s[0] == 'B' || s[0] == 'P') && s[1] == ' ' && !open(pid))
+            return;
         if (n > 2 && s[0] == 'L' && s[1] == ' ')
             logmsg("GAME", "%s", s + 2);
         else if (n > 2 && s[0] == 'B' && s[1] == ' ')
