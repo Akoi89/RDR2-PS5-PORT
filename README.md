@@ -45,7 +45,7 @@ everything back.
 
 ## Requirements
 
-- A jailbroken PS5 with an ELF loader on port 9021 and ShadowMount+. Tested on firmware 14.23
+- A jailbroken PS5 with an ELF loader on port 9021 and ShadowMount+. Tested on firmware 14.23, built for up to 14.42
 - Your own copy of the game with the **plain 1.32 update**: `CUSA08519` (Europe), `CUSA03041` (America) or
   `CUSA08568`
 
@@ -118,6 +118,7 @@ The launcher's pages change most settings. All of them are in `/data/rdr2-ps5-po
 | `report` | `1`: write more to the log, for a bug report |
 
 Any name in [src/gfx_settings.h](src/gfx_settings.h) works as a setting too, for example `grassLod=2.0`.
+`ambientLightingQuality` stops at 1, the most the game itself uses on a PS4.
 
 If something goes wrong, `port.log` in the same folder says what happened.
 
@@ -192,7 +193,7 @@ only a small text file has been tried on a console, so tell me what works for yo
 ## Building
 
 ```sh
-export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk   # one that knows your firmware
+export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk   # one that knows your firmware, see Dockerfile
 make -C src                                   # the payload
 tools/get_deps.sh                             # what the launcher is built with, and SQLite
 tools/build_app.sh                            # the launcher, with the payload in it
