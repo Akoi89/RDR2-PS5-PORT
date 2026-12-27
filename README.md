@@ -45,7 +45,8 @@ everything back.
 
 ## Requirements
 
-- A jailbroken PS5 with an ELF loader on port 9021 and ShadowMount+. Tested on firmware 14.23, built for up to 14.42
+- A jailbroken PS5 with an ELF loader on port 9021 and ShadowMount+. Tested on firmware 14.23 and 14.40, built for
+  up to 14.42
 - Your own copy of the game with the **plain 1.32 update**: `CUSA08519` (Europe), `CUSA03041` (America) or
   `CUSA08568`
 
