@@ -29,7 +29,7 @@ everything back.
 - The game's hints show a DualSense's Options button and touchpad, and its texts call it a DualSense
 
 **Home screen**
-- RDR2 Launcher. On your console it shows the artwork from your own copy instead of the sunset above
+- RDR2 Launcher. On your console it shows the artwork from your own copy
 - A PS5 tile for the game that starts it with your settings from the launcher
 - Show all three RDR2 tiles, the game and the launcher, or only the game, see [Fewer tiles](#fewer-tiles)
 
