@@ -136,6 +136,7 @@ class FakeConsole:
         self.size_looks = 0
         self.launcher_looks = 0  # how often the launcher is still seen open
         self.started_titles = []
+        self.refuse = 0  # this many starts are refused, as when the console is busy with the game's drive
         self.on_start = None  # what the console does when the game starts
         self.on_look = None  # called each time the payload looks whether the game is open
         self.game_looks = 0  # after that many looks the game is closed
@@ -390,6 +391,10 @@ class FakeConsole:
                 c.sendall(struct.pack("<I", is_open))
             elif op == b"L":
                 self.started_titles.append((self._recvn(c, n).decode(), self.launcher_looks))
+                if self.refuse:
+                    self.refuse -= 1
+                    c.sendall(struct.pack("<I", 0x80940033))
+                    return
                 self.fg_seq = [RDR2]
                 if self.on_start:
                     self.on_start()

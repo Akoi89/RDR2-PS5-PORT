@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,21 +20,22 @@ import fake_rdr2 as rs  # noqa: E402
 import run_tests_combined as t  # noqa: E402
 
 AMERICAN = os.environ.get("RDR2_TITLE") == "CUSA03041"  # run_all.sh runs this for both copies
-rs.PORT = 47973 + AMERICAN
+STARTS = sys.argv[1:] == ["starts"]  # only start_checks, which run_all.sh runs beside the rest
+rs.PORT = 47973 + AMERICAN + 2 * STARTS
 MARK = b"RDR2PS5PORT/one\0"
 NO_GAME, RDR2 = t.NO_GAME, t.RDR2
 TITLE = RDR2[1]
 FONTS = ("oswald-latin-700-normal.ttf", "texgyreheroscn-bold.otf", "texgyreheroscn-regular.otf")
 
 
-def filled(exe, tell=0, play=0, launcher=b"", settings=b""):
-    """The payload as the launcher sends it."""
+def filled(exe, tell=0, play=0, launcher=b"", settings=b"", name="filled"):
+    """The payload as the launcher sends it. `name`: another file, for a second one beside it."""
     data = bytearray(open(exe, "rb").read())
     assert data.count(MARK) == 1, data.count(MARK)
     at = data.index(MARK) + 16
     block = struct.pack("<HH12s8000s", tell, play, launcher, settings)
     data[at:at + len(block)] = block
-    out = exe + "-filled"
+    out = f"{exe}-{name}"
     with open(out, "wb") as f:
         f.write(data)
     os.chmod(out, 0o755)
@@ -272,9 +274,62 @@ def shelf_checks(tmp, exe, ini):
     db.close()
 
 
+def start_checks(tmp, exe):
+    """The game doesn't come at once: what the log says, and pressing Play again (GitHub issue #6)."""
+    # as the console showed it there: the launcher, our payload while the ELF loader starts it, the PS5 tile
+    ours = [(205, "PPSA91899", ""), (206, "", ""), (205, "PPSA91899", ""), NO_GAME, (203, "", ""), (202, "PPSA91898", ""), NO_GAME]
+    path = os.path.join(tmp, "out", "port.log")
+
+    def console(seq, refuse=0):
+        con = t.Console(tmp, [NO_GAME, RDR2])
+        con.fg_seq, con.refuse = list(seq), refuse
+        return con
+
+    t.scenario("waiting, and only our own apps come by")
+    con = console(ours + [RDR2])
+    rc, toasts, log = t.run(filled(exe), tmp, con)
+    t.check("exit 0", rc == 0, rc)
+    t.check("no warning and no word about them", "WARN" not in log.split("RDR2 found")[0] and "param.sfo" not in log and
+            "PPSA9189" not in log and not t.has(toasts, "is not RDR2"), log)
+    t.scenario("waiting, and an app without a name stays")
+    con = console([(300, "", "")] * 60 + [RDR2])
+    rc, toasts, log = t.run(filled(exe), tmp, con)
+    t.check("the log says so once, the screen doesn't", rc == 0 and log.count("pid 300") == 1 and not t.has(toasts, "is not RDR2"), log)
+
+    t.scenario("PLAY: the console refuses the first start")
+    con = console([NO_GAME], refuse=1)
+    rc, toasts, log = t.run(filled(exe, play=1), tmp, con)
+    t.check("it is asked again and the game starts", rc == 0 and con.started_titles == [(TITLE, 0)] * 2, con.started_titles)
+    t.check("the log says why, the screen says nothing", "0x80940033" in log and "WARN the console" in log and
+            not t.has(toasts, "refused") and not t.has(toasts, "home screen"), (log, toasts))
+
+    t.scenario("PLAY: the console keeps refusing, and Play is pressed again")
+    con = console([NO_GAME], refuse=99)
+    first = subprocess.Popen([filled(exe, play=1, settings=b"fps=30\n", name="first")], stdout=subprocess.PIPE, text=True)
+    end = time.monotonic() + 25
+    while time.monotonic() < end and not (os.path.exists(path) and "Start it from" in open(path).read()):
+        time.sleep(0.1)
+    log = open(path).read()
+    asked = len(con.started_titles)
+    t.check("it says so with the number, and stops asking", "refused to start" in log and "0x80940033" in log and asked == 3, (asked, log))
+    con.refuse = 0
+    rc, toasts, log = t.run(filled(exe, play=1, settings=b"fps=60\ngraphics=stock\n"), tmp, con, keep=True, settings=None)
+    gone = first.poll()
+    if gone is None:
+        first.kill()
+    said = first.communicate()[0]
+    t.check("the one that waited goes", gone == 10, gone)
+    t.check("the new one starts the game with the new settings", rc == 0 and len(con.started_titles) == asked + 1 and
+            "settings: 60 fps" in log and t.has(toasts, "60 fps"), (rc, con.started_titles, toasts))
+    t.check("nobody says it's already running", "already running" not in said + "".join(toasts), (said, toasts))
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="rdr2-handoff-")
-    exe = t.build(tmp, lock=47963 + 2 * AMERICAN)
+    exe = t.build(tmp, lock=47963 + 2 * AMERICAN + 4 * STARTS)
+    if STARTS:
+        start_checks(tmp, exe)
+        return done(tmp)
     out = os.path.join(tmp, "out")
     ini = os.path.join(out, "settings.ini")
 
@@ -326,6 +381,10 @@ def main():
     tile_checks(tmp, exe, ini)
     shelf_checks(tmp, exe, ini)
     artwork_checks(tmp, exe, ini)
+    return done(tmp)
+
+
+def done(tmp):
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{sum(t.results)}/{len(t.results)} checks passed")
     return 0 if all(t.results) else 1

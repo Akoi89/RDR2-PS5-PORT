@@ -66,7 +66,7 @@
 #include <ps5/klog.h>
 #include <ps5/mdbg.h>
 
-#define TOOL_VERSION "1.1.2"
+#define TOOL_VERSION "1.1.3"
 
 /* process name shown by payload managers (PLDMGR lists processes whose name
  * ends in .elf; the kernel keeps at most 19 characters) */
@@ -166,6 +166,11 @@ static const uint32_t RATIO_DEN[RES_MAX_INDEX] = {2, 3, 4, 5, 6, 8, 10, 12, 15, 
 #define POLL_USEC       20000u  /* fast: the resolution patch must beat startup */
 #define WAIT_POLLS      30000   /* x 20 ms = 10 min */
 #define LIST_TRIES      5       /* process list failures in a row */
+#ifndef START_AGAIN
+#define START_AGAIN     150     /* polls, 3 s: a start the console refused is asked for again */
+#endif
+#define START_TRIES     3
+#define NAMELESS_POLLS  50      /* 1 s: an app that still has no title id */
 #define RESOLVE_TRIES   10      /* x 0.3 s: game memory not ready yet */
 #define RESOLVE_USEC    300000u
 #define WRITE_TRIES     3
@@ -197,6 +202,7 @@ enum {
     EXIT_WRITE_FAIL = 7,
     EXIT_NO_PROC_LIST = 8,
     EXIT_FOREIGN = 9, /* something else has patched the game */
+    EXIT_REPLACED = 10, /* Play was pressed again while this one still waited */
 };
 
 /* --------------------------------------------------------- notifications */
@@ -304,6 +310,26 @@ static int lock_instance(void) {
         return -1;
     }
     return 0;
+}
+
+/* Play was pressed again: a copy that is still waiting for the game goes, and this one starts it. One
+ * that has the game takes no notice (listen_core in keep.h). */
+#define MAKE_WAY "Q"
+static void make_way(void) {
+    struct sockaddr_in sa;
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0)
+        return;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(LOCK_PORT);
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sendto(fd, MAKE_WAY, 1, 0, (struct sockaddr *)&sa, sizeof(sa));
+    close(fd);
+}
+static int asked_to_go(void) {
+    char s[8];
+    return g_lock >= 0 && recv(g_lock, s, sizeof(s), MSG_DONTWAIT) == 1 && s[0] == MAKE_WAY[0];
 }
 
 /* ---------------------------------------------------------- game access */
@@ -439,7 +465,7 @@ static int sfo_get(const uint8_t *sfo, size_t len, const char *key, char *out,
     return -1;
 }
 
-/* installed version: the higher of APP_VER and VERSION; "" if unknown */
+/* installed version: the higher of APP_VER and VERSION; "" if it isn't installed or can't be read */
 static void read_app_ver(const char *titleid, char out[16]) {
     static uint8_t sfo[16384];
     char path[128], a[16] = "", v[16] = "";
@@ -447,10 +473,8 @@ static void read_app_ver(const char *titleid, char out[16]) {
     FILE *f;
     out[0] = 0;
     snprintf(path, sizeof(path), APPMETA_DIR "/%s/param.sfo", titleid);
-    if (!(f = fopen(path, "rb"))) {
-        logmsg("WARN", "can't open %s", path);
+    if (!(f = fopen(path, "rb")))
         return;
-    }
     len = fread(sfo, 1, sizeof(sfo), f);
     fclose(f);
     sfo_get(sfo, len, "APP_VER", a, sizeof(a));
@@ -617,42 +641,6 @@ static int order_patch(uint32_t pid) {
     }
     logmsg("WARN", "frame order: couldn't be written, so 60 fps can freeze");
     return -1;
-}
-
-/* Poll the running game until a supported RDR2 title shows up. `ours`: we have
- * just started it, so it is new even when it is there at the first look.
- * Returns 0 (found), 1 (timed out) or -1 (process list unavailable). */
-static int wait_for_game(struct fg_info *fg, int ours, int *already_open) {
-    unsigned poll, fails = 0;
-    uint32_t last_pid = 0;
-    for (poll = 0; poll < WAIT_POLLS; poll++) {
-        if (fg_app(fg)) {
-            if (++fails > LIST_TRIES)
-                return -1;
-            logmsg("WARN", "process list failed (%u/%u)", fails, LIST_TRIES);
-            sleep(1);
-            continue;
-        }
-        fails = 0;
-        if (fg->pid && is_wanted_title(fg->titleid)) {
-            *already_open = poll == 0 && !ours;
-            read_app_ver(fg->titleid, fg->app_ver);
-            return 0;
-        }
-        if (fg->pid && fg->pid != last_pid) {
-            read_app_ver(fg->titleid, fg->app_ver);
-            logmsg("INFO", "other app in front: %s v%s (pid %u)", fg->titleid,
-                   fg->app_ver, fg->pid);
-            notify("%s is not RDR2, still waiting", fg->titleid);
-        }
-        last_pid = fg->pid;
-        if (ours && poll == 1500)
-            notify("RDR2 hasn't started. Start it from the home screen");
-        if (poll && poll % 1500 == 0)
-            logmsg("INFO", "still waiting for RDR2 (%u s)", poll / 50);
-        usleep(POLL_USEC);
-    }
-    return 1;
 }
 
 /* ------------------------------------------------------------ resolution */
@@ -1636,33 +1624,85 @@ static int tell(uint16_t port) {
 }
 
 /* The launcher asked for the game: it can only start once the launcher is gone.
- * 1 when this started it. */
-static int play(void) {
+ * Its title id when this started it, else NULL. */
+static int g_start_rc; /* the console's answer; a refusal is below 0 */
+static const char *play(void) {
     char launcher[sizeof(g_handoff.launcher)], ver[16] = "";
     const char *title = installed(ver);
     unsigned i;
-    int rc;
     for (i = 0; i < sizeof(launcher) - 1; i++)
         launcher[i] = g_handoff.launcher[i];
     launcher[i] = 0;
     if (!title[0]) {
         notify("Red Dead Redemption 2 isn't installed");
-        return 0;
+        return NULL;
     }
     for (i = 0; launcher[0] && title_is_open(launcher); i++) {
         if (i == LAUNCHER_CLOSES_TRIES) {
             notify("the launcher didn't close. Start RDR2 from the home screen");
-            return 0;
+            return NULL;
         }
         usleep(LAUNCHER_CLOSES_USEC);
     }
     if (title_is_open(title))
-        return 0;
+        return NULL;
     tile(title, 0); /* the game's own tile keeps up with the launcher's folder this way too */
     tiles(title, 1);
-    rc = title_start(title);
+    g_start_rc = title_start(title);
     /* it can answer an error and still start the game: what comes to the front decides */
-    logmsg("INFO", "asked the console to start %s v%s (0x%x)", title, ver, (unsigned)rc);
+    logmsg("INFO", "asked the console to start %s v%s (0x%x)", title, ver, (unsigned)g_start_rc);
+    return title;
+}
+
+/* Poll the running game until a supported RDR2 title shows up. `asked`: the title we have just started,
+ * so it is new even when it is there at the first look, and the console is asked again when it refused.
+ * Returns 0 (found), 1 (timed out), 2 (Play was pressed again) or -1 (process list unavailable). */
+static int wait_for_game(struct fg_info *fg, const char *asked, int *already_open) {
+    unsigned poll, fails = 0, starts = 1, same = 0;
+    uint32_t last_pid = 0;
+    int refused = 0;
+    for (poll = 0; poll < WAIT_POLLS; poll++) {
+        if (fg_app(fg)) {
+            if (++fails > LIST_TRIES)
+                return -1;
+            logmsg("WARN", "process list failed (%u/%u)", fails, LIST_TRIES);
+            sleep(1);
+            continue;
+        }
+        fails = 0;
+        if (fg->pid && is_wanted_title(fg->titleid)) {
+            *already_open = poll == 0 && !asked;
+            read_app_ver(fg->titleid, fg->app_ver);
+            return 0;
+        }
+        if (asked_to_go() && !(asked && title_is_open(asked)))
+            return 2;
+        /* Our own pages are no news. Neither is an app without a title id, unless it stays: that is our own
+         * payload while the ELF loader starts it, each time the launcher opens. */
+        same = fg->pid && fg->pid == last_pid ? same + 1 : 0;
+        if (fg->pid && fg->titleid[0] == '?') {
+            if (same == NAMELESS_POLLS)
+                logmsg("INFO", "an app without a title id is open (pid %u)", fg->pid);
+        } else if (fg->pid && !same && strcmp(fg->titleid, GAME_TILE) && strcmp(fg->titleid, LAUNCHER_TILE)) {
+            logmsg("INFO", "other app in front: %s (pid %u)", fg->titleid, fg->pid);
+            notify("%s is not RDR2, still waiting", fg->titleid);
+        }
+        last_pid = fg->pid;
+        if (asked && g_start_rc < 0 && !refused && poll && poll % START_AGAIN == 0 && !fg->pid && !title_is_open(asked)) {
+            if (starts++ < START_TRIES) {
+                logmsg("WARN", "the console didn't start the game (0x%x), asking again", (unsigned)g_start_rc);
+                g_start_rc = title_start(asked);
+            } else {
+                refused = 1;
+                notify("the console refused to start RDR2 (0x%x). Start it from the home screen", (unsigned)g_start_rc);
+            }
+        }
+        if (asked && !refused && poll == 1500)
+            notify("RDR2 hasn't started. Start it from the home screen");
+        if (poll && poll % 1500 == 0)
+            logmsg("INFO", "still waiting for RDR2 (%u s)", poll / 50);
+        usleep(POLL_USEC);
+    }
     return 1;
 }
 
@@ -1674,7 +1714,8 @@ int main(void) {
     char res_line[96] = "";
     unsigned tries;
     unsigned long found_ms;
-    int already_open = 0, ours = 0, mismatch, rc;
+    int already_open = 0, mismatch, rc;
+    const char *asked = NULL;
     char when[32] = "?";
     time_t now = time(NULL);
     struct tm tm;
@@ -1688,9 +1729,13 @@ int main(void) {
         return tell(g_handoff.tell_port);
 
     /* lock before opening the log, so a second copy can't truncate it. The one
-     * that stayed with the last game needs a moment to see it closed. */
-    for (tries = 0; (rc = lock_instance()) && g_handoff.play && tries < 25; tries++)
+     * that stayed with the last game needs a moment to see it closed, and one that
+     * still waits for a game that never came makes way. */
+    for (tries = 0; (rc = lock_instance()) && g_handoff.play && tries < 25; tries++) {
+        if (!tries)
+            make_way();
         usleep(200000);
+    }
     if (rc) {
         notify("already running, this copy exits");
         return EXIT_ALREADY_RUNNING;
@@ -1713,13 +1758,17 @@ int main(void) {
 
     /* 1) wait for the game */
     if (g_handoff.play)
-        ours = play();
+        asked = play();
     else
         notify("ready. Start Red Dead Redemption 2 (waiting up to 10 min)");
-    rc = wait_for_game(&fg, ours, &already_open);
+    rc = wait_for_game(&fg, asked, &already_open);
     if (rc < 0) {
         notify("couldn't list running apps. Nothing changed.");
         return finish(EXIT_NO_PROC_LIST);
+    }
+    if (rc == 2) {
+        logmsg("INFO", "Play was pressed again, the new copy goes on");
+        return finish(EXIT_REPLACED);
     }
     if (rc > 0) {
         notify("RDR2 was not started within 10 min. Closed, nothing changed.");
@@ -1731,7 +1780,7 @@ int main(void) {
 
     /* 2) version gate: the patch is for 1.32 only */
     if (!fg.app_ver[0]) {
-        logmsg("WARN", "game version unknown, relying on the byte check");
+        logmsg("WARN", "game version unknown (" APPMETA_DIR "/%s/param.sfo can't be read), relying on the byte check", fg.titleid);
     } else if (strncmp(fg.app_ver, WANT_APP_VER, strlen(WANT_APP_VER))) {
         notify("game version %s is not supported (needs %s). Nothing changed.",
                fg.app_ver, WANT_APP_VER);

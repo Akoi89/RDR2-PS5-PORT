@@ -101,7 +101,7 @@ int main(void)
     pthread_create(&thread, NULL, listening, NULL);
     const int out = socket(AF_INET, SOCK_DGRAM, 0);
     static const char *const packets[] = {"L the core runs", "L two\nlines %s", "S triggers=60", "S fps=50", "", "L", "S ", "X what",
-                                          "Lno", "S triggers=70\nfps=60", "S options=1:2", "B 5", "B", "Bx", "P 1", "P", "P 2", "B 4294967295"};
+                                          "Lno", "S triggers=70\nfps=60", "S options=1:2", "B 5", "B", "Bx", "P 1", "P", "P 2", "Q", "B 4294967295"}; /* Q: Play was pressed again (make_way) */
     for (unsigned i = 0; i < sizeof(packets) / sizeof(packets[0]); i++)
         sendto(out, packets[i], strlen(packets[i]), 0, (struct sockaddr *)&at, sizeof(at));
     memset(big, 'y', 1500), big[0] = 'L', big[1] = ' ';

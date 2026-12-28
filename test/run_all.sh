@@ -66,6 +66,7 @@ for k in 0 1 2 3 4 5 6; do # these mostly wait for the made-up game's clock
     start "resolution$k" python3 test/part.py test/run_tests_combined.py $k 7
 done
 start handoff python3 test/test_handoff.py
+start starts python3 test/test_handoff.py starts
 start american env RDR2_TITLE=CUSA03041 python3 test/test_handoff.py
 start eboot python3 test/test_eboot.py
 start payload python3 test/test_payload.py
