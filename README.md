@@ -118,11 +118,32 @@ The launcher's pages change most settings. All of them are in `/data/rdr2-ps5-po
 | `tiles` | tiles you see. `0`: all three. `1`: the game and the launcher. `2`: only the game |
 | `list_files` | `1`: write the files the game opens to `files.txt` |
 | `report` | `1`: write more to the log, for a bug report |
+| `mem8gb` | `1`: 8 GiB of memory for the game. Experimental, read [8 GiB memory](#8-gib-memory-experimental) first |
 
 Any name in [src/gfx_settings.h](src/gfx_settings.h) works as a setting too, for example `grassLod=2.0`.
 `ambientLightingQuality` stops at 1, the most the game itself uses on a PS4.
 
 If something goes wrong, `port.log` in the same folder says what happened.
+
+## 8 GiB memory (experimental)
+
+**Nobody has run this on a console with the port yet, me included.** It writes to the console's kernel, and if
+something is off there it can freeze the console. It's off unless you turn it on: Memory on the launcher's Display
+page, or `mem8gb=1`.
+
+It gives the game 8 GiB of memory for that start, instead of the 5.25 GiB a PS4 game gets. The code is from
+[NeoEnabler](https://github.com/gasb07/NeoEnabler) by gasb07 and contributors, and the entry for 14.23 is mine. It
+puts a hook in the console's menu that holds the game's start for a moment, raises the game's memory and lets it go
+on. When the game closes, the memory goes back and the hook is taken out.
+
+- Load [ps-patch-system](https://github.com/illusionyy/ps-patch-system) before you press Play, with its patches for
+  RDR2 off. The hook needs it. Without it the game starts with its usual memory, and a message says so
+- Don't use it together with NeoEnabler
+- It's for firmware 5.50 to 13.60, 14.23 and 14.42. In NeoEnabler it has been used on 9.00, 10.01, 12.02, 12.20,
+  12.70, 13.00, 13.20, 13.60 and 14.42. The others haven't been tried there either
+- If a message tells you to restart the console, do that before you start another game
+
+The lines with `8GB` in `port.log` say what it did. If you try it, please send me that log, whether it worked or not.
 
 ## Full 4K
 

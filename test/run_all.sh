@@ -1,11 +1,12 @@
 #!/bin/sh
-# Every test, side by side. No console and no game file needed. The launcher's need its payload
-# (make -C src) and Dear ImGui (tools/get_deps.sh).
+# Every test, JOBS of them side by side (4 when it isn't set). No console and no game file needed. The
+# launcher's need its payload (make -C src) and Dear ImGui (tools/get_deps.sh). With names, only those:
+# test/run_all.sh mem8gb klock. SAN= leaves the address sanitizer out where the compiler's doesn't start.
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
 c_test() {
-    clang -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
+    clang -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize="${SAN-address,}undefined" \
         -fno-sanitize-recover=all -Itest/stub "test/core/test_$1.c" -o "$T/$1" -lm && "$T/$1"
 }
 # the real core in a made-up game: the PS5's processor, which Rosetta stands in for on a newer Mac
@@ -58,7 +59,17 @@ firmware_test() {
     clang -arch x86_64 -std=gnu11 -Wall -Wextra -Werror -O1 -g test/core/test_start.c -o "$T/firmware" &&
         "$T/firmware" src/rdr2-ps5-port.elf
 }
-start() { n=$1; shift; { "$@" >"$T/$n.log" 2>&1; echo $? >"$T/$n.exit"; } & }
+only=" $* "
+# All at once is too much for a computer with little memory.
+begun=0
+start() {
+    case "$only" in "  " | *" $1 "*) ;; *) return ;; esac
+    while [ $((begun - $(find "$T" -maxdepth 1 -name '*.exit' | wc -l))) -ge "${JOBS:-4}" ]; do sleep 0.2; done
+    begun=$((begun + 1))
+    n=$1
+    shift
+    { "$@" >"$T/$n.log" 2>&1; echo $? >"$T/$n.exit"; } &
+}
 for k in 0 1 2; do
     start "patcher$k" python3 test/part.py test/run_tests.py $k 3
 done
@@ -81,6 +92,22 @@ start pictures c_test pictures
 start ptwalk c_test ptwalk
 start xomguard c_test xomguard
 start order order_test
+# the experimental 8 GiB memory (src/mem8gb.h) with NeoEnabler's vendored budget headers on a simulated console
+mem8gb_test() {
+    clang -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize=undefined -fno-sanitize-recover=all \
+        -Itest/stub -Itest test/core/test_mem8gb.c -o "$T/mem8gb" && "$T/mem8gb"
+}
+start mem8gb mem8gb_test
+# one kernel call at a time (src/klock.h), and no SDK call in the payload that goes around it
+klock_test() {
+    clang -std=gnu11 -Wall -Wextra -Werror -O1 -g test/core/test_klock.c -o "$T/klock" && "$T/klock" || return 1
+    for f in $(cat src/*.c src/*.h src/neoenabler/budget_mount_*.h src/neoenabler/neo_budget_data.h src/neoenabler/shellcore_suspend.h |
+        grep -oE '\b(kernel|mdbg)_[a-z_0-9]+\(' | sort -u | tr -d '('); do
+        [ "$f" = kernel_get_fw_version ] || grep -q "^#define $f klocked_$f\$" src/klock.h src/mem8gb_dev.h ||
+            { echo "FAIL: $f isn't in src/klock.h"; return 1; }
+    done
+}
+start klock klock_test
 start room c_test room
 start roomcode room_test
 if [ -n "$RDR2_EBOOT" ]; then # the same in the game's own memory code

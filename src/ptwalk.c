@@ -25,6 +25,8 @@
 #include <unistd.h>
 
 #include <ps5/kernel.h>
+#include <ps5/mdbg.h>
+#include "klock.h"
 
 #include "ptwalk.h"
 #include "xomguard.h"

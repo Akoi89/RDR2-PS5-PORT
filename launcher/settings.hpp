@@ -58,6 +58,10 @@ inline const std::vector<Setting>& display_settings() {
        "The PS4 tile is there while you play, to go back to the game. With Game only, hold Triangle while the game "
        "opens to get to these pages. Choose All three before you remove this app.",
        {{"0", "All three"}, {"1", "Game and launcher"}, {"2", "Game only"}}, 0},
+      {"mem8gb", "Memory (experimental)",
+       "8 GiB of memory for the game, a PS4 game gets 5.25. Load ps-patch-system before you press Play. Not tried on a "
+       "console yet: it can freeze yours. For firmware 5.50 to 13.60, 14.23 and 14.42.",
+       {{"0", "Off"}, {"1", "8 GiB, experimental"}}, 0},
   };
   return all;
 }

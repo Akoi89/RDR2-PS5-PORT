@@ -7,6 +7,7 @@ RDR2 PS5 PORT is Copyright (C) 2026 theghostonline, GPL-3.0. These parts are oth
 | [rdr2-60fps-runtime-patcher](https://github.com/armanate/rdr2-60fps-runtime-patcher) by armanate | GPL-3.0 | `src/rdr2-60fps.c`, `src/proc.h`, `test/` |
 | [rdr2-60fps-autopatch](https://github.com/KurohaXR/rdr2-60fps-autopatch) by KurohaXR | MIT | what armanate's patcher is a rewrite of |
 | [ps5debug-NG](https://github.com/OpenSourcereR-dev/ps5debug-NG) by OpenSourcereR | GPL-3.0 | `src/ptwalk.c` |
+| [NeoEnabler](https://github.com/gasb07/NeoEnabler) by gasb07 and contributors, last compared with its version `0.9.1` | GPL-3.0-only | `src/neoenabler/` (the 8 GiB launch hook and memory budget), `src/mem8gb.h`, `src/mem8gb_dev.h` |
 | [Rampagio](https://github.com/Evasion3356/Rampagio) by Evasion3356 | MIT | `core/lists.h`, `core/pages.h`, `core/cheats.h`, `core/satchel.h`, `tools/natives.txt` |
 | [RDR2-Native-Menu-Base](https://github.com/Halen84/RDR2-Native-Menu-Base) by Halen84 | MIT | `core/menu.h` |
 | [rdr2-dualsense](https://github.com/OldKrab/rdr2-dualsense) by OldKrab | MIT | `core/feel_data.h` |

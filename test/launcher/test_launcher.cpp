@@ -180,17 +180,18 @@ static void pages(Fonts f) {
     ui.show(r);
     run(ui, {kR1, kRight});
     CHECK(ui.settings() == "# mine\nfps=0\n");
+    // the last display row is Memory (mem8gb): up from the first row lands on it, and Reset puts it back to Off
     run(ui, {kRight, kDown, kLeft, kUp, kUp, kLeft, kUp, kLeft, kUp, kUp, kRight});
-    CHECK(ui.settings() == "# mine\nfps=60\ngraphics=ultra\ntiles=2\nmods=0\nrender_scale=5\n");
+    CHECK(ui.settings() == "# mine\nfps=60\ngraphics=ultra\nmem8gb=1\ntiles=2\nstats=1\n");
     run(ui, {kTriangle, kCircle});
-    CHECK(ui.settings() == "# mine\nfps=60\ngraphics=ultra\ntiles=2\nmods=0\nrender_scale=5\n");
+    CHECK(ui.settings() == "# mine\nfps=60\ngraphics=ultra\nmem8gb=1\ntiles=2\nstats=1\n");
     run(ui, {kTriangle, kCross});
-    CHECK(ui.settings() == "# mine\nfps=30\ngraphics=auto\ntiles=0\nmods=1\nrender_scale=0\nnative4k=1\ncheckerboard=1\nstats=0\n");
+    CHECK(ui.settings() == "# mine\nfps=30\ngraphics=auto\nmem8gb=0\ntiles=0\nstats=0\nnative4k=1\ncheckerboard=1\nrender_scale=0\nmods=1\n");
     run(ui, {kR1, kRight, kDown, kDown, kCross});  // the controller's page: its own settings only
-    CHECK(ui.settings() == "# mine\nfps=30\ngraphics=auto\ntiles=0\nmods=1\nrender_scale=0\nnative4k=1\ncheckerboard=1\nstats=0\ntriggers=80\ndualsense_buttons=0\n");
+    CHECK(ui.settings() == "# mine\nfps=30\ngraphics=auto\nmem8gb=0\ntiles=0\nstats=0\nnative4k=1\ncheckerboard=1\nrender_scale=0\nmods=1\ntriggers=80\ndualsense_buttons=0\n");
     run(ui, {kTriangle, kCross});
     CHECK(ui.settings() ==
-          "# mine\nfps=30\ngraphics=auto\ntiles=0\nmods=1\nrender_scale=0\nnative4k=1\ncheckerboard=1\nstats=0\ntriggers=100\ndualsense_buttons=1\nlight_bar=1\n");
+          "# mine\nfps=30\ngraphics=auto\nmem8gb=0\ntiles=0\nstats=0\nnative4k=1\ncheckerboard=1\nrender_scale=0\nmods=1\ntriggers=100\ndualsense_buttons=1\nlight_bar=1\n");
     const std::string others = ui.settings();
     run(ui, {kR1, kRight});  // the trainer's page: off, on, off, and reset is on
     CHECK(ui.settings() == others + "menu=0\n");

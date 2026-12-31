@@ -11,6 +11,7 @@
 #define KERNEL_OFFSET_PROC_P_VMSPACE 0x200
 #define KERNEL_OFFSET_PROC_P_PID 0xbc
 intptr_t kernel_get_proc(pid_t pid);
+#define HOST_TEST 1 /* one thread here: klock.h stays out */
 int kernel_copyout(intptr_t from, void *to, size_t n);
 int kernel_copyin(const void *from, intptr_t to, size_t n);
 #include "../../src/ptwalk.c"

@@ -65,8 +65,13 @@
 #include <ps5/kernel.h>
 #include <ps5/klog.h>
 #include <ps5/mdbg.h>
+#include "klock.h" /* from here on, one kernel call at a time */
+#ifndef HOST_TEST
+pthread_mutex_t g_klock = PTHREAD_MUTEX_INITIALIZER;
+int g_klock_on;
+#endif
 
-#define TOOL_VERSION "1.1.3"
+#define TOOL_VERSION "1.1.4"
 
 /* process name shown by payload managers (PLDMGR lists processes whose name
  * ends in .elf; the kernel keeps at most 19 characters) */
@@ -647,6 +652,7 @@ static int order_patch(uint32_t pid) {
 
 static int g_fps = 30;       /* 30 = quality, 60 = performance, 0 = quality without a limit */
 static int g_readout;        /* the numbers on the screen: core/readout.h's READ_* */
+static int g_mem8gb;         /* experimental: 8 GiB memory for this game (mem8gb.h); 0 = off, the default */
 static int g_fake4k = 1;     /* game believes the TV is 4K (1080p TVs) */
 static int g_scale_2160 = 0; /* PC Resolution Scale index for 4K */
 static int g_native4k = 1;   /* the full 4K picture: 0 never, 1 unless it's 60 fps, 2 always */
@@ -698,6 +704,10 @@ static const char DEFAULT_SETTINGS[] =
     "# menu: 1 = the trainer menu in story mode. Hold R3 and press Right on the D-pad.\n"
     "# 0 = off, and nothing you set in it is used\n"
     "menu=1\n"
+    "# mem8gb: 1 = experimental: 8 GiB of memory for this game instead of a PS4's 5.25.\n"
+    "# Needs ps-patch-system, loaded first. Firmware 5.50 to 13.60, 14.23 and 14.42.\n"
+    "# It writes to the console's kernel and could freeze it: leave it off unless you mean to try it\n"
+    "mem8gb=0\n"
     "# stats: numbers on the screen. 1 = frame rate, 2 = and where you are,\n"
     "# 3 = frame rate, the slowest 1%, heat, clocks, fan, power and memory\n"
     "stats=0\n"
@@ -713,6 +723,7 @@ static const char DEFAULT_SETTINGS[] =
     "# words: 1 = your own words from words.txt in the game's texts, 2 = also list the game's in texts.txt\n"
     "words=1\n";
 #include "keep.h"
+#include "mem8gb.h"
 static int g_triggers = 100, g_light_bar = 1, g_menu = 1, g_buttons = 1, g_report;
 static int g_mods = 1, g_list_files; /* the player's own files; a list of what the game opens */
 static int g_words = 1, g_list_texts; /* their own words; a list of the game's */
@@ -800,6 +811,8 @@ static void load_settings(void) {
                 g_fps = v;
             else
                 logmsg("WARN", "ignoring fps=%d (30, 60, or 0 for no limit)", v);
+        } else if ((v = setting(line, "mem8gb")) >= 0) {
+            g_mem8gb = v != 0;
         } else if ((v = setting(line, "stats")) >= 0) {
             if (v <= 3)
                 g_readout = v;
@@ -1479,6 +1492,7 @@ static void mods_run(uint32_t pid, const char *title, int already_open) { (void)
 #endif
 
 static int finish(int code) {
+    mem8gb_finish();
     if (code != EXIT_OK && g_res == RES_PATCHED)
         notify("the resolution patch is on; restart RDR2 to undo it.");
     logmsg("INFO", "exit code %d", code);
@@ -1755,7 +1769,12 @@ int main(void) {
     logmsg("INFO", "settings: %d fps%s, checkerboard %s, full 4K %s, render scale %s (%d), "
            "graphics %s (%u settings changed)", g_fps, g_fps ? "" : " (no limit)", g_fake4k ? "on" : "off", g_native4k > (g_fps == 60) ? "on" : "off",
            RATIO_NAME[g_scale_2160], g_scale_2160, GFX_NAME[g_gfx_preset], g_gfx_count);
+    logmsg("INFO", "settings: 8 GiB memory %s", g_mem8gb ? "on (experimental)" : "off");
+    if (g_mem8gb && !mem8gb_available(mem8gb_fw_raw()))
+        notify("8 GiB memory isn't available on this firmware. RDR2 runs with its usual memory.");
 
+    if (g_mem8gb && mem8gb_available(mem8gb_fw_raw()))
+        mem8gb_begin();
     /* 1) wait for the game */
     if (g_handoff.play)
         asked = play();
@@ -1777,6 +1796,9 @@ int main(void) {
     found_ms = elapsed_ms();
     logmsg("OK", "RDR2 found: %s v%s pid %u%s", fg.titleid, fg.app_ver, fg.pid,
            already_open ? " (was already open)" : "");
+
+    if (g_mem8gb && g_m8_installed)
+        mem8gb_started(fg.titleid);
 
     /* 2) version gate: the patch is for 1.32 only */
     if (!fg.app_ver[0]) {
